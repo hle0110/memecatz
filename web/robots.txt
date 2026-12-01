@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://memecatz.lhieu020304.workers.dev/sitemap.xml

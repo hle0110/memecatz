@@ -38,6 +38,9 @@ jobs:
       - name: Daily challenge tests
         run: node --test tests/web_challenge.test.mjs
 
+      - name: Web page tests
+        run: node --test tests/web_page.test.mjs
+
   full:
     runs-on: ubuntu-latest
     strategy:

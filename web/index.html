@@ -9,6 +9,16 @@
 <meta property="og:type" content="website">
 <meta property="og:title" content="MemeCatz">
 <meta property="og:description" content="Make a face and a real cat or dog reacts, live in your browser.">
+<meta property="og:url" content="https://memecatz.lhieu020304.workers.dev/">
+<meta property="og:image" content="https://memecatz.lhieu020304.workers.dev/social.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A real dog raising a paw, next to the name MemeCatz">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="https://memecatz.lhieu020304.workers.dev/">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="preconnect" href="https://storage.googleapis.com" crossorigin>
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -20,6 +30,7 @@
 </header>
 
 <main>
+  <noscript><p class="noscript">MemeCatz needs JavaScript to use your camera. Please turn it on.</p></noscript>
   <div class="modes" role="group" aria-label="Mode">
     <button id="mode-free" class="mode-btn" aria-pressed="true">Free play</button>
     <button id="mode-daily" class="mode-btn" aria-pressed="false">Daily challenge</button>
@@ -32,8 +43,8 @@
 
   <div id="stage" class="stage">
     <div class="panel">
-      <video id="webcam" playsinline muted></video>
-      <canvas id="overlay" class="overlay"></canvas>
+      <video id="webcam" playsinline muted aria-label="your camera"></video>
+      <canvas id="overlay" class="overlay" aria-hidden="true"></canvas>
       <div class="loader" aria-hidden="true"></div>
       <div id="ch-overlay" class="ch-overlay hidden">
         <div id="ch-round" class="ch-round"></div>
@@ -76,6 +87,7 @@
 
   <p id="mood" class="mood"></p>
   <p id="status" class="status"></p>
+  <p id="alert" class="sr-only" role="alert"></p>
 
   <section id="results" class="results hidden" aria-live="polite">
     <h2 id="res-title" class="res-title"></h2>
@@ -123,12 +135,14 @@
   <p>
     Your camera feed is processed entirely in your browser and is never uploaded,
     recorded, or stored. Snapshots are saved only to your own device. To show
-    reactions, the page loads images from Giphy, The Cat API, or Dog CEO, and the
-    face and hand runtimes from jsDelivr and Google's model storage. Giphy receives a
-    short search phrase for your current mood, such as "happy cat". Like any website,
-    these services see your IP address when they send a file. This site sets no cookies.
-    Daily challenge scores and your streak are kept only in this browser's storage, and
-    a share image includes your face only if you tick the box.
+    reactions, the page loads pet clips from this site and images from Giphy, The Cat
+    API, or Dog CEO, and the face and hand runtimes from jsDelivr and Google's model
+    storage. Giphy receives a short search phrase for your current mood, such as "happy
+    cat". Like any website, these services and this site's host, Cloudflare, see your
+    IP address when they send a file. This site sets no cookies and has no ads or
+    analytics. Daily challenge scores and your streak are kept only in this browser's
+    storage, and clearing this site's data removes them. A share image includes your
+    face only if you tick the box.
   </p>
 
   <h2>Also available as a desktop app</h2>
@@ -140,7 +154,7 @@
 </section>
 
 <footer>
-  <p>MIT licensed. Built with MediaPipe and LiteRT. Reactions from GIPHY, The Cat API, and the Dog CEO API.</p>
+  <p>MIT licensed. Built with MediaPipe and LiteRT. Reactions from GIPHY, The Cat API, the Dog CEO API, and pet clips credited where they show.</p>
 </footer>
 
 <script type="module" src="app.js"></script>
