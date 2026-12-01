@@ -151,6 +151,10 @@ function friendlyMood(ranked) {
 
 function friendlyError(err) {
   const name = err && err.name;
+  if (name === "NoCameraApi")
+    return "this browser can't use the camera. open this page in Safari, Chrome, Firefox or Edge.";
+  if (err && err.stage === "models")
+    return "could not download the face and hand models. check your connection, then reload the page.";
   if (name === "NotAllowedError" || name === "PermissionDeniedError")
     return "camera permission was denied. allow it in your browser's site settings, then press Start again.";
   if (name === "NotFoundError" || name === "DevicesNotFoundError")
@@ -201,14 +205,16 @@ async function loadModels() {
   const { FilesetResolver, FaceLandmarker, HandLandmarker } = await import(MEDIAPIPE_MODULE);
   vision = await FilesetResolver.forVisionTasks(WASM_ROOT);
 
-  const face = await createWithFallback(FaceLandmarker, {
-    baseOptions: { modelAssetPath: FACE_MODEL },
-    runningMode: "VIDEO",
-    numFaces: 1,
-    outputFaceBlendshapes: true,
-  });
-  faceLandmarker = face.task;
-  delegateUsed = face.delegate;
+  if (!faceLandmarker) {
+    const face = await createWithFallback(FaceLandmarker, {
+      baseOptions: { modelAssetPath: FACE_MODEL },
+      runningMode: "VIDEO",
+      numFaces: 1,
+      outputFaceBlendshapes: true,
+    });
+    faceLandmarker = face.task;
+    delegateUsed = face.delegate;
+  }
 
   const hand = await createWithFallback(HandLandmarker, {
     baseOptions: { modelAssetPath: HAND_MODEL },
@@ -220,12 +226,34 @@ async function loadModels() {
 }
 
 async function startCamera() {
+  // Missing on pages opened inside some apps, and on insecure (http) pages.
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    throw Object.assign(new Error("no camera API"), { name: "NoCameraApi" });
+  }
   stream = await navigator.mediaDevices.getUserMedia({
     video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: "user" },
     audio: false,
   });
+  // Fires when the camera is unplugged or its permission is taken away, not
+  // when this page stops it.
+  const opened = stream;
+  for (const track of opened.getVideoTracks()) {
+    track.addEventListener("ended", () => { if (stream === opened) cameraLost(); });
+  }
   video.srcObject = stream;
   await video.play();
+}
+
+const CAMERA_LOST = "the camera stopped. check it is connected and allowed, then press Start again.";
+let cameraEnded = false;
+
+function cameraLost() {
+  if (running) {
+    stop();
+    setStatus(CAMERA_LOST);
+  } else {
+    cameraEnded = true;     // still starting: startUp() reports it
+  }
 }
 
 function stopCamera() {
@@ -235,6 +263,13 @@ function stopCamera() {
   }
   video.srcObject = null;
 }
+
+// Every swap gets a number. A load that finishes after a newer swap, or after
+// the panel was cleared, is ignored. loadingSince lets free play wait for a
+// slow download instead of replacing it before it can show.
+let swapSeq = 0;
+let loadingSince = 0;
+const SLOW_LOAD_LIMIT_MS = 10000;
 
 // Caption, attribution (or a pet clip's credit) and media change together,
 // once the media is ready.
@@ -253,28 +288,37 @@ function hideClip() {
 }
 
 // Own-pet mp4 clips play muted and looping in their own video element.
-function showClip(entry, caption) {
+function showClip(entry, caption, seq) {
   reactionClip.onloadeddata = () => {
+    if (seq !== swapSeq) return;
+    loadingSince = 0;
     showReactionText(entry, caption);
     reactionClip.classList.add("visible");
     reactionImg.classList.remove("visible");
     reactionImgNext.classList.remove("visible");
     reactionClip.play().catch(() => {});
   };
-  reactionClip.onerror = () => console.warn("pet clip failed to load, keeping the current one");
+  reactionClip.onerror = () => {
+    if (seq === swapSeq) loadingSince = 0;
+    console.warn("pet clip failed to load, keeping the current one");
+  };
   reactionClip.setAttribute("aria-label", entry.name || "a real cat or dog reacting");
   reactionClip.src = entry.url;
 }
 
 function swapReaction(entry, caption) {
+  const seq = ++swapSeq;
+  loadingSince = Date.now();
   if (entry.type === "mp4") {
-    showClip(entry, caption);
+    showClip(entry, caption, seq);
     return;
   }
   // Crossfade by fading the incoming image in over the outgoing one.
   const incoming = showingPrimary ? reactionImgNext : reactionImg;
   const outgoing = showingPrimary ? reactionImg : reactionImgNext;
   incoming.onload = () => {
+    if (seq !== swapSeq) return;
+    loadingSince = 0;
     showReactionText(entry, caption);
     incoming.classList.add("visible");
     outgoing.classList.remove("visible");
@@ -282,6 +326,7 @@ function swapReaction(entry, caption) {
     showingPrimary = !showingPrimary;
   };
   incoming.onerror = () => {
+    if (seq !== swapSeq) return;
     // A CORS-mode load can fail if the image host skips its CORS header on a
     // cached copy. Try once more as a normal image: it still shows, it just
     // cannot go into a snapshot.
@@ -291,6 +336,7 @@ function swapReaction(entry, caption) {
       incoming.src = entry.url;
       return;
     }
+    loadingSince = 0;
     console.warn("reaction image failed to load, keeping the current one");
   };
   // Sources that send CORS headers are loaded in CORS mode so a snapshot can
@@ -308,6 +354,7 @@ function updateReaction(moodTags, now) {
   const rotateDue = now - lastRotate > SAME_MOOD_ROTATE_MS;
 
   if (!((changed && cooled) || (!changed && rotateDue))) return;
+  if (loadingSince && now - loadingSince < SLOW_LOAD_LIMIT_MS) return;
 
   const pick = reactions.pick(moodTags, currentEntry ? currentEntry.key : null);
   if (!pick) {
@@ -519,7 +566,17 @@ function setRunningUi(isRunning) {
   startBtn.textContent = isRunning ? "Running" : "Start camera";
 }
 
-async function start() {
+// Start camera and the daily Play button can both ask while a start is under
+// way. They share it, so the camera and the frame loop are set up only once.
+let starting = null;
+
+function start() {
+  if (running) return Promise.resolve();
+  if (!starting) starting = startUp().finally(() => { starting = null; });
+  return starting;
+}
+
+async function startUp() {
   startBtn.disabled = true;
   startBtn.textContent = "Starting...";
   document.body.classList.add("loading");
@@ -527,8 +584,19 @@ async function start() {
   emotion.load();
   try {
     setStatus("asking for camera permission");
+    cameraEnded = false;
     await startCamera();
-    await loadModels();
+    try {
+      await loadModels();
+    } catch (err) {
+      throw Object.assign(err instanceof Error ? err : new Error(String(err)), { stage: "models" });
+    }
+    if (cameraEnded) {
+      stopCamera();
+      setRunningUi(false);
+      setStatus(CAMERA_LOST);
+      return;
+    }
     const overlay = el("overlay");
     if (overlay) {
       overlay.width = video.videoWidth || 640;
@@ -542,6 +610,9 @@ async function start() {
     lastVideoTime = -1;
     lastFaceSeen = Date.now();
     missedFaceFrames = 0;
+    lastFerScores = null;
+    lastGestures = [];
+    lastGestureTags = {};
     reactions.warm(["neutral", "happy"]);
     running = true;
     setRunningUi(true);
@@ -870,6 +941,10 @@ function finishRound(outcome, now) {
   c.phaseStart = now;
   c.lastPickTry = 0;
   // The previous round's reaction must not stand in for this one.
+  swapSeq += 1;
+  loadingSince = 0;
+  displayedEntry = null;
+  displayedCaption = null;
   reactionImg.classList.remove("visible");
   reactionImgNext.classList.remove("visible");
   hideClip();
@@ -971,14 +1046,15 @@ function finishChallenge() {
   skipBtn.classList.add("hidden");
   dailyStartBtn.disabled = false;
   renderDailyInfo();
-  renderResults(lastRun);
+  renderResults(lastRun, recorded.store);
 }
 
-function renderResults(run) {
+// store: the saved state after this run, even if the browser refused to keep it.
+function renderResults(run, store) {
   const flawless = run.passes === run.total;
   setText(el("res-title"), `MemeCatz Daily #${run.number}${run.practice ? " (practice)" : ""}`);
   setText(el("res-score"), `${run.passes}/${run.total} · ${formatSeconds(run.totalMs)} s`);
-  const streak = currentStreak(loadStore(), run.date);
+  const streak = currentStreak(store, run.date);
   const note = run.practice
     ? "practice run, your first run of the day is the one that counts"
     : `${flawless ? "flawless! " : ""}streak ${streak} ${streak === 1 ? "day" : "days"}, see you tomorrow`;
@@ -1156,8 +1232,9 @@ document.addEventListener("keydown", (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
   const tag = e.target && e.target.tagName;
   if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
-  if (e.key === "c") recalibrate();
-  if (e.key === "s" && running) takeSnapshot();
+  const key = e.key.toLowerCase();   // also with Caps Lock on
+  if (key === "c") recalibrate();
+  if (key === "s" && running) takeSnapshot();
 });
 
 if (animalSel)
@@ -1167,6 +1244,13 @@ if (animalSel)
     lastMoodKey = null;
     lastRotate = 0;
   });
+
+// A page left open past midnight shows the new day when you come back to it.
+function refreshDaily() {
+  if (mode === "daily" && !challenge && !document.hidden) renderDailyInfo();
+}
+document.addEventListener("visibilitychange", refreshDaily);
+setInterval(refreshDaily, 60000);
 
 // Free the camera if the tab is closed or navigated away.
 window.addEventListener("pagehide", () => { if (running) stop(); });

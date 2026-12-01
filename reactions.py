@@ -222,6 +222,16 @@ def _thin_frames(frames, durations, max_frames):
     return kept_frames, kept_durations
 
 
+def read_image(path):
+    """cv2.imread that also works with non-English folder names on Windows,
+    where OpenCV cannot open such paths itself. Returns None on failure."""
+    try:
+        data = np.fromfile(path, dtype=np.uint8)
+    except OSError:
+        return None
+    return cv2.imdecode(data, cv2.IMREAD_COLOR) if data.size else None
+
+
 def decode_video(path, max_frames=GIPHY_MAX_FRAMES):
     """An mp4 file -> (BGR frames, frame durations in seconds), or (None, None)."""
     capture = cv2.VideoCapture(path)
@@ -673,7 +683,7 @@ class ReactionSource:
             candidates = list(candidates)
             random.shuffle(candidates)
             for choice in candidates[:3]:
-                image = cv2.imread(choice["local_path"])
+                image = read_image(choice["local_path"])
                 if image is not None:
                     return {
                         "key": choice["key"],

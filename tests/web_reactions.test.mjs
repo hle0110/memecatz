@@ -204,3 +204,31 @@ test("the checked-in library parses, and every item is valid, present and under 
     }
   }
 });
+
+// A fetch whose search and photo answers wait until release() is called.
+function slowFetch() {
+  const inner = fakeFetch();
+  const gates = [];
+  const fn = async (url) => {
+    if (url !== "/api/config") await new Promise((r) => gates.push(r));
+    return inner.fn(url);
+  };
+  return { fn, release: () => gates.splice(0).forEach((r) => r()) };
+}
+
+test("answers that arrive after switching animal are dropped", async () => {
+  const f = slowFetch();
+  const rs = new ReactionSource("cat", f.fn);
+  rs.warm(["happy"]);
+  for (let i = 0; i < 5; i++) await tick();
+  rs.setAnimal("dog");
+  f.release();                       // the cat answers land now
+  for (let i = 0; i < 5; i++) await tick();
+  assert.deepEqual(rs.moodQueues.happy || [], [], "no cat results in the dog queue");
+  assert.deepEqual(rs.generalPool, [], "no cat photos in the dog pool");
+  rs.warm(["happy"]);
+  for (let i = 0; i < 5; i++) await tick();
+  f.release();
+  for (let i = 0; i < 5; i++) await tick();
+  assert.equal(rs.pick(["happy"]).name, "happy dog reaction");
+});

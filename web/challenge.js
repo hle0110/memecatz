@@ -258,13 +258,15 @@ function isResult(r) {
   return !!r && typeof r.passes === "number" && typeof r.totalMs === "number";
 }
 
+function isFullResult(r) {
+  return isResult(r) && typeof r.total === "number";
+}
+
 export function normalizeStore(raw) {
   const store = emptyStore();
   if (!raw || typeof raw !== "object") return store;
-  if (raw.official && isDateString(raw.official.date) && isResult(raw.official) && typeof raw.official.total === "number") {
-    store.official = raw.official;
-  }
-  if (isResult(raw.best)) store.best = raw.best;
+  if (isFullResult(raw.official) && isDateString(raw.official.date)) store.official = raw.official;
+  if (isFullResult(raw.best)) store.best = raw.best;
   if (raw.streak && Number.isInteger(raw.streak.count) && raw.streak.count >= 0 &&
       (raw.streak.lastDate === null || isDateString(raw.streak.lastDate))) {
     store.streak = { count: raw.streak.count, lastDate: raw.streak.lastDate };
@@ -272,8 +274,20 @@ export function normalizeStore(raw) {
   return store;
 }
 
+// Time zones differ by up to 26 hours, so a player who flies west can find the
+// last official run dated one or two days after their local date. A date
+// further ahead than that comes from a wrong clock and is ignored.
+const MAX_DAYS_AHEAD = 2;
+
+function playedAhead(lastDate, dateStr) {
+  if (!lastDate) return false;
+  const days = dayIndex(lastDate) - dayIndex(dateStr);
+  return days > 0 && days <= MAX_DAYS_AHEAD;
+}
+
 export function isOfficialDone(store, dateStr) {
-  return !!(store.official && store.official.date === dateStr);
+  const date = store.official ? store.official.date : null;
+  return !!date && (date === dateStr || playedAhead(date, dateStr));
 }
 
 // result: { date, number, passes, total, totalMs, marks }. Returns the new
@@ -294,8 +308,9 @@ export function recordResult(rawStore, result, { practice = false } = {}) {
 }
 
 // The streak as it stands today: still alive if the last official run was
-// today or yesterday.
+// today or yesterday, or just ahead of today after flying west.
 export function currentStreak(rawStore, dateStr) {
   const { count, lastDate } = normalizeStore(rawStore).streak;
-  return lastDate === dateStr || lastDate === previousDate(dateStr) ? count : 0;
+  const alive = lastDate === dateStr || lastDate === previousDate(dateStr) || playedAhead(lastDate, dateStr);
+  return alive ? count : 0;
 }
