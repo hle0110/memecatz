@@ -64,6 +64,10 @@ The own-pet library first: a mood with valid items in `web/pets/library.json` sh
 
 `web/app.js` processes each new camera frame (`requestVideoFrameCallback`, with an animation-frame fallback). The face runs every frame; hands and emotion are throttled. MediaPipe tries the GPU delegate and falls back to CPU; `?cpu=1` forces CPU. Other URL options: `?debug=1` opens the detail panel. Keys: c recalibrates, s saves a snapshot. The snapshot is a 1280x480 PNG of the mirrored camera and the reaction with its caption, made in the page and downloaded; nothing is uploaded. Captions and image change together when the new image has loaded.
 
+## Starting, stopping and loading
+
+Start camera and the daily Play button share one start. A camera that is unplugged or loses permission stops the app with a message, as do a browser without camera access and a failed model download. Each reaction swap is numbered, so a load that finishes late is ignored, and free play waits up to 10 seconds for a slow one. Switching between cats and dogs drops answers still on the way.
+
 ## Daily challenge (web only)
 
 A toggle above the camera switches between Free play (everything above) and Daily challenge. The desktop app has no challenge mode.
@@ -78,7 +82,7 @@ Calibration runs first, as in free play. Each round is a 3, 2, 1 countdown that 
 
 ### Score and storage
 
-The score is passes out of five, then total time, where a miss counts as 6 seconds. The first finished run of a date is the official one; later runs that day are practice. `localStorage` key `memecatz.daily` keeps the day's official result, the best official result (more passes, then less time), and the streak (consecutive days with an official run). Every read and write is wrapped so blocked storage only means nothing is remembered.
+The score is passes out of five, then total time, where a miss counts as 6 seconds. The first finished run of a date is the official one; later runs that day are practice. `localStorage` key `memecatz.daily` keeps the day's official result, the best official result (more passes, then less time), and the streak (consecutive days with an official run). A player who flies west can find the last official run dated one or two days ahead of the local date: that day counts as already played and the streak is kept. A saved date further ahead comes from a wrong clock and is ignored. Every read and write is wrapped so blocked storage only means nothing is remembered.
 
 ### Sharing
 

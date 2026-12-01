@@ -1,10 +1,10 @@
 # Status
 
-Snapshot as of October 29, 2026. Check `git log --oneline -5` first, since anything below about pushes may be out of date.
+Snapshot as of December 1, 2026. Check `git log --oneline -5` first, since anything below about pushes may be out of date.
 
 ## Where things stand
 
-`main` is at `274e8cc` (merge of PR #4). The four CI jobs and the Cloudflare Workers build are green on it, and on October 29 the live site served exactly the files in `web/` from that commit, including the pet library and its first clip.
+See `git log` for the current commit of `main`. Each change lands through a pull request with the four CI jobs and the Cloudflare Workers build green, and Cloudflare publishes `main` on its own. What is left before sharing the site widely is in `docs/LAUNCH.md`.
 
 Cloudflare settings: the secret `GIPHY_API_KEY` is set and confirmed working (the site's `/api/config` returns it). The build variable `SKIP_DEPENDENCY_INSTALL` = `1` was being added under Settings, Builds; it is not yet confirmed. Without it, every build installs the desktop app's Python packages for nothing.
 
@@ -13,6 +13,11 @@ Cloudflare settings: the secret `GIPHY_API_KEY` is set and confirmed working (th
 1. PR #2, Daily challenge follow-up (`036d08f`). The daily prompts, number and streak use the player's local calendar date instead of UTC (`?date=` still overrides). A saved official result is kept only when its numbers are valid. During recalibration in a round the hint says "recalibrating, hold a relaxed face". Screen readers hear the prompt and the result but not the countdown digits. Code cleanups with no change in behavior, and docs headings fixed.
 2. PR #3, pet library (`ec8ad53`). `web/pets/library.json`, read by both apps, lists clips per animal and mood. A mood with clips shows them in turn with a "Pet clip: ..." credit and never searches Giphy; every other mood uses Giphy as before. The web plays WebP in the reaction image and mp4 in a muted, looping video. The parity test checks both apps pick the same way. See `docs/PET_LIBRARY.md`.
 3. PR #4, first clip (`274e8cc`). The documented WebP command failed with Homebrew's ffmpeg (no WebP encoder), so the doc now makes frames with ffmpeg and joins them with `img2webp`. A third permission, "licensed", allows openly licensed clips with their source page and license recorded. A hand the pet is reacting to is allowed in frame. First clip: dog stop, 3 s of a real dog's high five from KoolShooters on Pexels, 188,122 bytes, looping.
+
+## December 1
+
+1. Bug fixes (PR #15, `494d2b5`): pressing Start and Daily Play together, a camera that stops, browsers without camera access, late reaction loads, switching animals while loading, the streak with blocked storage and after flying west, and desktop snapshots in folders with non-English names. Checked with new tests, headless browser reproductions and one Daily challenge smoke run.
+2. Launch work: phone layouts that fit one screen with larger touch targets, a readable footer, screen reader alerts for camera problems, updated privacy text, the shared link picture, `robots.txt`, a sitemap and `docs/LAUNCH.md`. The site stays in English.
 
 ## Open
 

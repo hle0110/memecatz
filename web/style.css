@@ -163,7 +163,7 @@ label { color: var(--muted); font-size: 0.9rem; }
 
 footer {
   text-align: center;
-  color: #6b7186;
+  color: #8a90a6;               /* 4.5:1 or better on the page background */
   font-size: 0.8rem;
   margin-top: 48px;
 }
@@ -275,6 +275,13 @@ button:focus-visible, select:focus-visible, input:focus-visible, summary:focus-v
 
 .hidden { display: none !important; }
 
+/* read by screen readers, not shown */
+.sr-only {
+  position: absolute; width: 1px; height: 1px; overflow: hidden;
+  clip: rect(0 0 0 0); white-space: nowrap;
+}
+.noscript { text-align: center; color: var(--text); }
+
 .daily {
   display: flex;
   flex-wrap: wrap;
@@ -346,3 +353,40 @@ button:focus-visible, select:focus-visible, input:focus-visible, summary:focus-v
 .share-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 10px; }
 .share-face { display: flex; gap: 6px; align-items: center; }
 .share-status { margin: 8px 0 0; color: var(--muted); font-size: 0.85rem; min-height: 1.2em; }
+
+/* long credits wrap instead of covering the "them" label */
+.attribution { max-width: calc(100% - 76px); text-align: right; line-height: 1.35; }
+
+/* fingers need bigger targets than a mouse */
+@media (pointer: coarse) {
+  button, select, .advanced summary { min-height: 44px; }
+  .share-face { min-height: 44px; }
+  input[type="range"] { height: 44px; }
+}
+
+/* phones held upright: both pictures and the Start button on one screen */
+@media (max-width: 480px) and (orientation: portrait) {
+  body { padding-top: 10px; }
+  header { margin-bottom: 8px; }
+  h1 { font-size: 1.6rem; margin: 0; }
+  .tagline { font-size: 0.85rem; line-height: 1.35; }
+  .modes { margin-bottom: 8px; }
+  .stage { gap: 8px; }
+  .panel { aspect-ratio: auto; height: min(70vw, calc((100vh - 230px) / 2)); height: min(70vw, calc((100svh - 230px) / 2)); min-height: 170px; }
+  .controls { margin-top: 10px; }
+}
+
+/* phones on their side: pictures sized to the screen height */
+@media (max-height: 500px) and (orientation: landscape) {
+  body { padding-top: 6px; }
+  header { margin-bottom: 4px; }
+  h1 { font-size: 1.3rem; margin: 0; line-height: 1.3; }
+  .tagline { display: none; }
+  .modes { margin-bottom: 6px; }
+  .stage {
+    grid-template-columns: 1fr 1fr; margin: 0 auto;
+    max-width: max(420px, calc((100vh - 150px) * 8 / 3 + 16px));
+    max-width: max(420px, calc((100svh - 150px) * 8 / 3 + 16px));
+  }
+  .controls { margin-top: 8px; }
+}

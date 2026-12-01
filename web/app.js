@@ -164,6 +164,12 @@ function friendlyError(err) {
   return `could not start: ${err && err.message ? err.message : err}`;
 }
 
+// Said once by screen readers. The status line changes too often to announce.
+function announce(text) {
+  const node = el("alert");
+  if (node) node.textContent = text;
+}
+
 let lastStatus = "";
 function setStatus(text) {
   if (statusLine && text !== lastStatus) {
@@ -251,6 +257,7 @@ function cameraLost() {
   if (running) {
     stop();
     setStatus(CAMERA_LOST);
+    announce(CAMERA_LOST);
   } else {
     cameraEnded = true;     // still starting: startUp() reports it
   }
@@ -583,6 +590,7 @@ async function startUp() {
   // The emotion model loads alongside everything else and switches on when ready.
   emotion.load();
   try {
+    announce("");
     setStatus("asking for camera permission");
     cameraEnded = false;
     await startCamera();
@@ -595,6 +603,7 @@ async function startUp() {
       stopCamera();
       setRunningUi(false);
       setStatus(CAMERA_LOST);
+      announce(CAMERA_LOST);
       return;
     }
     const overlay = el("overlay");
@@ -622,6 +631,7 @@ async function startUp() {
     stopCamera();
     setRunningUi(false);
     setStatus(friendlyError(err));
+    announce(friendlyError(err));
     console.error(err);
   } finally {
     document.body.classList.remove("loading");
