@@ -204,6 +204,9 @@ export class ReactionSource {
   }
 
   _reset() {
+    // Bumped on every reset, so an answer asked for before an animal switch
+    // is dropped instead of landing in the new animal's queues.
+    this.generation = (this.generation || 0) + 1;
     this.moodQueues = {};          // mood -> entries in Giphy's order
     this.phraseIndex = {};         // mood -> which of its phrases to search next
     this.generalPool = [];         // keyless photos
@@ -280,9 +283,11 @@ export class ReactionSource {
     const key = `giphy:${mood}`;
     if (this.giphyAvailable === false || this._cooling(key) || this.inflight.has(key)) return;
     this.inflight.add(key);
+    const generation = this.generation;
+    const inflight = this.inflight;
     try {
       await this._loadConfig();
-      if (!this.giphyKey) return;
+      if (!this.giphyKey || generation !== this.generation) return;
       const phrases = queriesForMood(mood, this.animal);
       const index = (this.phraseIndex[mood] || 0) % phrases.length;
       const [query, depth] = phrases[index];
@@ -300,8 +305,10 @@ export class ReactionSource {
         console.warn(`giphy rejected the key (${res.status}), using photos instead`);
         return;
       }
+      if (generation !== this.generation) return;
       if (!res.ok) throw new Error(`giphy ${res.status}`);
       const payload = await res.json();
+      if (generation !== this.generation) return;
       const data = Array.isArray(payload.data) ? payload.data : [];
       const entries = data.map((it) => giphyEntry(it, mood, this.animal)).filter(Boolean);
       // Next time, the next phrase. After the last one, back to the first.
@@ -313,11 +320,12 @@ export class ReactionSource {
         this.failedAt[key] = Date.now();
       }
     } catch (err) {
+      if (generation !== this.generation) return;
       this.failedAt[key] = Date.now();
       this.giphyTroubleAt = Date.now();
       console.warn("giphy fetch failed, will retry later:", err.message);
     } finally {
-      this.inflight.delete(key);
+      inflight.delete(key);
     }
   }
 
@@ -325,6 +333,8 @@ export class ReactionSource {
     const key = "general";
     if (this._cooling(key) || this.inflight.has(key)) return;
     this.inflight.add(key);
+    const generation = this.generation;
+    const inflight = this.inflight;
     try {
       let items = [];
       if (this.animal === "dog") {
@@ -349,14 +359,16 @@ export class ReactionSource {
             key: `catapi:${it.id}`, url: it.url, name: "real cat photo", attribution: null, source: "cat_api", cors: false,
           }));
       }
+      if (generation !== this.generation) return;
       items = items.filter((it) => !this.seen.has(it.key));
       if (items.length) this.generalPool.push(...items);
       else this.failedAt[key] = Date.now();
     } catch (err) {
+      if (generation !== this.generation) return;
       this.failedAt[key] = Date.now();
       console.warn("photo fetch failed, will retry later:", err.message);
     } finally {
-      this.inflight.delete(key);
+      inflight.delete(key);
     }
   }
 

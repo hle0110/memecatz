@@ -334,10 +334,27 @@ def draw_snapshot_flash(panel, flash_deadline, now=None):
 
 
 def save_snapshot(combined_frame):
-    os.makedirs(SNAPSHOTS_DIR, exist_ok=True)
-    filename = f"snapshot_{time.strftime('%Y%m%d_%H%M%S')}.png"
-    path = os.path.join(SNAPSHOTS_DIR, filename)
-    cv2.imwrite(path, combined_frame)
+    """Saves a PNG and returns its path, or None if it could not be written.
+
+    Written through Python rather than cv2.imwrite, which fails silently on
+    Windows when a folder name has non-English letters.
+    """
+    ok, encoded = cv2.imencode(".png", combined_frame)
+    if not ok:
+        return None
+    stem = f"snapshot_{time.strftime('%Y%m%d_%H%M%S')}"
+    try:
+        os.makedirs(SNAPSHOTS_DIR, exist_ok=True)
+        path = os.path.join(SNAPSHOTS_DIR, f"{stem}.png")
+        number = 2
+        while os.path.exists(path):  # two snapshots in the same second
+            path = os.path.join(SNAPSHOTS_DIR, f"{stem}_{number}.png")
+            number += 1
+        with open(path, "wb") as handle:
+            handle.write(encoded.tobytes())
+    except OSError as error:
+        print(f"could not save the snapshot: {error}")
+        return None
     return path
 
 
@@ -528,8 +545,9 @@ def main():
                     state.recalibrate_requested = True
             if key == ord("s"):
                 path = save_snapshot(clean_combined)
-                snapshot_flash_deadline = time.time() + SNAPSHOT_FLASH_SECONDS
-                print(f"saved snapshot to {os.path.relpath(path, BASE_DIR)}")
+                if path:
+                    snapshot_flash_deadline = time.time() + SNAPSHOT_FLASH_SECONDS
+                    print(f"saved snapshot to {path}")
             if cv2.getWindowProperty(window_name, cv2.WND_PROP_VISIBLE) < 1:
                 break
     finally:

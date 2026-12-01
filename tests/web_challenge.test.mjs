@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   dailyPrompts, dailyNumber, parsePromptList, isDateString, previousDate, RoundTimer,
-  scoreRun, compareResults, shareText, recordResult, currentStreak, bestRoundIndex, normalizeStore,
+  scoreRun, compareResults, shareText, recordResult, currentStreak, bestRoundIndex, normalizeStore, isOfficialDone,
   roundSignal, faceOnlyVector, localDateString, utcDateString, FACE_PROMPTS, GESTURE_PROMPTS, ROUND_LIMIT_MS, LAUNCH_DATE, PROMPTS,
 } from "../web/challenge.js";
 import { combine, topTags } from "../web/mood.js";
@@ -294,4 +294,33 @@ test("best round for the share image prefers fast passes with a usable image", (
   assert.equal(bestRoundIndex(rounds, (r) => r.cors), 3);
   assert.equal(bestRoundIndex(rounds), 2);
   assert.equal(bestRoundIndex([{ passed: false, ms: 6000, cors: false }], (r) => r.cors), -1);
+});
+
+test("flying west after playing does not reset the streak or replay the day", () => {
+  const r = (date, passes = 3) => ({ date, number: dailyNumber(date), passes, total: 5, totalMs: 20000 });
+  let { store } = recordResult(null, r("2026-10-04"));
+  ({ store } = recordResult(store, r("2026-10-05")));
+  // The local date is now earlier than the last official run.
+  for (const earlier of ["2026-10-04", "2026-10-03"]) {
+    assert.equal(isOfficialDone(store, earlier), true, earlier);
+    assert.equal(currentStreak(store, earlier), 2, earlier);
+    const again = recordResult(store, r(earlier, 5));
+    assert.equal(again.official, false, earlier);
+    assert.deepEqual(again.store.streak, { count: 2, lastDate: "2026-10-05" });
+  }
+  ({ store } = recordResult(store, r("2026-10-06")));
+  assert.equal(store.streak.count, 3);
+});
+
+test("a saved date far in the future (a wrong clock) does not block today", () => {
+  const r = (date) => ({ date, number: dailyNumber(date), passes: 3, total: 5, totalMs: 20000 });
+  const { store } = recordResult(null, r("2030-01-01"));
+  assert.equal(isOfficialDone(store, "2026-10-04"), false);
+  assert.equal(currentStreak(store, "2026-10-04"), 0);
+  assert.equal(recordResult(store, r("2026-10-04")).official, true);
+});
+
+test("a saved best without a total is ignored", () => {
+  assert.equal(normalizeStore({ best: { passes: 3, totalMs: 9000 } }).best, null);
+  assert.deepEqual(normalizeStore({ best: { passes: 3, total: 5, totalMs: 9000 } }).best, { passes: 3, total: 5, totalMs: 9000 });
 });

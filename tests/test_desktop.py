@@ -289,6 +289,28 @@ def test_clip_checks_catch_bad_clips():
             reactions.PET_LIBRARY_DIR = real_dir
 
 
+def test_snapshots_and_photos_work_in_non_english_folders():
+    import tempfile
+    import app
+    import reactions
+    frame = np.full((20, 30, 3), 200, dtype=np.uint8)
+    real_dir = app.SNAPSHOTS_DIR
+    with tempfile.TemporaryDirectory() as folder:
+        app.SNAPSHOTS_DIR = os.path.join(folder, "Jos\u00e9 \u732b")
+        try:
+            first, second = app.save_snapshot(frame), app.save_snapshot(frame)
+            assert first and second and first != second, "a second snapshot must not overwrite the first"
+            assert reactions.read_image(first).shape == frame.shape
+            blocker = os.path.join(folder, "file")
+            open(blocker, "w").close()
+            app.SNAPSHOTS_DIR = os.path.join(blocker, "inside")
+            assert app.save_snapshot(frame) is None, "a failed save is reported, not claimed"
+        finally:
+            app.SNAPSHOTS_DIR = real_dir
+        assert reactions.read_image(os.path.join(folder, "missing.png")) is None
+        assert reactions.read_image(blocker) is None
+
+
 def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
     for test in tests:
