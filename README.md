@@ -4,7 +4,7 @@ Make a face, and a real cat or dog reacts with a meme.
 
 ## Try it in your browser
 
-Go to **[memecatz.lhieu020304.workers.dev](https://memecatz.lhieu020304.workers.dev)** and press Start. Keep a relaxed face for two seconds, then smile, frown, raise an eyebrow, or try a thumbs up or a peace sign. Press s to save a picture. Nothing to install.
+Go to **[memecatz.lhieu020304.workers.dev](https://memecatz.lhieu020304.workers.dev)** and press Start. Keep a relaxed face for two seconds, then smile, frown, raise an eyebrow, or try a thumbs up or a peace sign. Nothing to install.
 
 ## Run it on your computer
 

@@ -15,7 +15,7 @@ top moods ─> reaction (Giphy phrase table, else backup photo) + caption ─> s
 
 | Desktop | Web | Role |
 |---|---|---|
-| `app.py` | `web/app.js` | Main loop, UI, timing, snapshots |
+| `app.py` | `web/app.js` | Main loop, UI, timing (snapshots on desktop only) |
 | `vision.py` | `web/face.js`, `web/emotion.js` | Face, emotion model, hands, gestures |
 | `mood.py` | `web/mood.js` | Combines signals into a mood vector; bit-identical |
 | `reactions.py` | `web/reactions.js` | Giphy phrase table, backup photos, caption rendering (desktop) |
@@ -65,6 +65,8 @@ The own-pet library first: a mood with valid items in `web/pets/library.json` sh
 `web/app.js` processes each new camera frame (`requestVideoFrameCallback`, with an animation-frame fallback). The face runs every frame; hands and emotion are throttled. MediaPipe tries the GPU delegate and falls back to CPU; `?cpu=1` forces CPU. Other URL options: `?debug=1` opens the detail panel. Keys: c recalibrates, s saves a snapshot. The snapshot is a 1280x480 PNG of the mirrored camera and the reaction with its caption, made in the page and downloaded; nothing is uploaded. Captions and image change together when the new image has loaded.
 
 ## Starting, stopping and loading
+
+The page fetches the face, hand and emotion models shortly after it loads (not when the browser asks to save data or the connection is 2G), so Start is quick. The camera is asked for 60 fps; a camera that offers more than about 35 fps is analysed every other frame. The hand and emotion models never run on the same frame. The picture of you is steadied by `web/stabilize.js`: a One Euro filtered zoom of 1.1 to 1.35 that follows your face, easing back to the whole picture when hands are in view. It moves only what you see; detection reads the full frame.
 
 Start camera and the daily Play button share one start. A camera that is unplugged or loses permission stops the app with a message, as do a browser without camera access and a failed model download. Each reaction swap is numbered, so a load that finishes late is ignored, and free play waits up to 10 seconds for a slow one. Switching between cats and dogs drops answers still on the way.
 
