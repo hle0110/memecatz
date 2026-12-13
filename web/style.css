@@ -112,7 +112,7 @@ button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-
 .overlay { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
 
 /* during a challenge round your camera takes the screen */
-.stage:has(.ch-overlay[data-phase="waiting"], .ch-overlay[data-phase="countdown"], .ch-overlay[data-phase="round"]) .you {
+.stage:has(.ch-overlay[data-phase="waiting"], .ch-overlay[data-phase="countdown"], .ch-overlay[data-phase="round"], .ch-overlay[data-phase="teach"]) .you {
   inset: 0; width: 100%; aspect-ratio: auto; border: 0; border-radius: 0; z-index: 3;
 }
 
@@ -154,6 +154,9 @@ body.loading .loader { display: block; }
 .bar-mid { display: flex; align-items: center; gap: 12px; }
 .bar-right { justify-self: end; }
 .bar-right button { display: inline-flex; align-items: center; gap: 8px; }
+.bar-left, .bar-right { display: flex; flex-wrap: wrap; gap: 8px; }
+.bar-right { justify-content: flex-end; }
+#teach:disabled { visibility: hidden; }
 #recalibrate:disabled { visibility: hidden; }
 .bar button, .bar select { white-space: nowrap; }
 .bar:has(#skip:not(.hidden)) #recalibrate { display: none; }
@@ -224,6 +227,8 @@ body.loading .loader { display: block; }
   /* upright phones are narrow: captions go above the camera window instead */
   .stage.live .caption { padding: 56px 14px calc(var(--pip) * 1.34 + 22px); }
   h1 { font-size: 1.15rem; }
+  .wide-only { display: none; }
+  .bar button, .bar select { font-size: 0.82rem; padding: 8px 12px; }
   .mode-btn { padding: 8px 14px; }
 }
 @media (max-height: 500px) and (orientation: landscape) {
@@ -246,3 +251,4 @@ body.loading .loader { display: block; }
 body.page, body:not(.app) { max-width: 40rem; margin: 0 auto; padding: 32px 20px; }
 body.page h1 { font-size: 1.8rem; }
 .tagline { color: var(--muted); margin: 0; }
+.ch-overlay[data-phase="teach"] .ch-hold { display: none; }

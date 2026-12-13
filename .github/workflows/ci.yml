@@ -44,6 +44,9 @@ jobs:
       - name: Camera stabilizer tests
         run: node --test tests/web_stabilize.test.mjs
 
+      - name: Personal face model tests
+        run: node --test tests/web_personal.test.mjs
+
   full:
     runs-on: ubuntu-latest
     strategy:

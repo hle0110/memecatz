@@ -12,6 +12,7 @@ import { ReactionSource, PET_LIBRARY_URL } from "./reactions.js";
 import { captionFor } from "./captions.js";
 import { EmotionDetector } from "./emotion.js";
 import { Stabilizer, faceBox } from "./stabilize.js";
+import { TEACH_STEPS, MIN_SAMPLES, trainFaceModel, predictFace, applyPersonal, readFaceModel } from "./personal.js";
 import {
   PROMPTS, ROUND_LIMIT_MS, RoundTimer, dailyPrompts, dailyNumber, parsePromptList, isDateString,
   localDateString, scoreRun, formatSeconds, shareText, recordResult, currentStreak, isOfficialDone,
@@ -74,6 +75,8 @@ const animalSel = el("animal");
 const stage = el("stage");
 const debugPanel = el("debug");
 const camFrame = el("cam-frame");
+const teachBtn = el("teach");
+const forgetBtn = el("forget");
 const stabilizer = new Stabilizer();
 const attributionEl = el("attribution");
 
@@ -116,6 +119,12 @@ let showingPrimary = true;
 let lastFaceSeen = 0;
 let missedFaceFrames = 0;
 let debugOn = params.has("debug");
+const FACE_KEY = "memecatz.face";   // your taught expressions, numbers only
+const TEACH_READY_MS = 2500;        // time to make the face
+const TEACH_HOLD_MS = 1500;         // then it is measured
+const TEACH_LOST_MS = 500;          // a shorter loss of the face is ignored
+let personal = loadFaceModel();
+let teaching = null;                // the lesson in progress
 let mode = "free";
 let challenge = null;         // the daily run in progress
 let lastRun = null;           // the last finished run, for sharing
@@ -548,7 +557,8 @@ function processFrame(nowMs) {
   }
 
   const faceVisible = faceFound && !calibrator.calibrating && !!strengths;
-  const mood = faceVisible ? updateMood(dt, auTags, neutral) : null;
+  if (teaching) teachTick(faceVisible ? deltas : null);
+  const mood = faceVisible ? updateMood(dt, auTags, neutral, deltas) : null;
   const playing = !!challenge;
   challengeTick(mood ? mood.faceRanked : null, faceVisible ? lastGestures : [], faceVisible);
   if (!mood) return;
@@ -557,15 +567,20 @@ function processFrame(nowMs) {
 }
 
 // Mixes this frame's signals into the smoothed moods and shows the result.
-function updateMood(dt, auTags, neutral) {
+function updateMood(dt, auTags, neutral, deltas) {
   // The emotion model's 7 scores fill the same slot they fill on desktop.
   // Without the model, a synthetic neutral keeps the vector honest.
   const ferScores = lastFerScores ? lastFerScores : { neutral };
-  const vector = combine({ ferScores, auTags, gestureTags: lastGestureTags });
+  // With a taught face, your model is mixed into what is read from the face.
+  const prediction = personal ? predictFace(personal, deltas) : null;
+  const vector = prediction
+    ? applyPersonal(combine({ ferScores, auTags }), prediction, lastGestureTags)
+    : combine({ ferScores, auTags, gestureTags: lastGestureTags });
+  const face = faceOnlyVector(ferScores, auTags);
   const alpha = rateAdjustedAlpha(MOOD_SMOOTHING_ALPHA, dt, MOOD_SMOOTHING_REFERENCE_S);
   smoothed = smoothMoodVector(smoothed, vector, alpha);
   const ranked = topTags(smoothed, MOOD_TOP_LIMIT, MOOD_FLOOR);
-  smoothedFace = smoothMoodVector(smoothedFace, faceOnlyVector(ferScores, auTags), alpha);
+  smoothedFace = smoothMoodVector(smoothedFace, prediction ? applyPersonal(face, prediction) : face, alpha);
 
   setMoodText(friendlyMood(ranked));
   const emotionNote = emotion.ready ? "  |  emotion model on" : emotion.failed ? "" : "  |  emotion model loading";
@@ -609,6 +624,7 @@ function cancelFrames() {
 function setRunningUi(isRunning) {
   stage.classList.toggle("live", isRunning);
   recalBtn.disabled = !isRunning;
+  teachBtn.disabled = !isRunning;
   if (stopBtn) stopBtn.disabled = !isRunning;
   startBtn.disabled = isRunning;
   startBtn.textContent = isRunning ? "Running" : "Start camera";
@@ -681,6 +697,7 @@ async function startUp() {
 
 function stop() {
   abortChallenge();
+  endTeaching();
   running = false;
   cancelFrames();
   stopCamera();
@@ -844,6 +861,7 @@ function roundLabel(c) {
 
 async function startDaily() {
   if (challenge) return;
+  endTeaching();
   const date = challengeDate();
   const prompts = PROMPT_OVERRIDE || dailyPrompts(date);
   challenge = {
@@ -958,6 +976,95 @@ function showRoundReaction(round, now) {
 }
 
 // faceRanked: smoothed face-only moods; gestures: the latest hand shapes.
+// (challengeTick is below the lesson.)
+
+function loadFaceModel() {
+  try {
+    return readFaceModel(JSON.parse(localStorage.getItem(FACE_KEY) || "null"));
+  } catch (err) {
+    return null;
+  }
+}
+
+function showTeachButtons() {
+  teachBtn.textContent = teaching ? "Cancel" : personal ? "Teach again" : "Teach my face";
+  forgetBtn.classList.toggle("hidden", !personal || !!teaching);
+  recalBtn.classList.toggle("hidden", !!teaching);
+}
+
+function endTeaching() {
+  if (!teaching) return;
+  clearTimeout(teaching.closing);
+  teaching = null;
+  hideOverlay();
+  dailyStartBtn.disabled = !!challenge;
+  showTeachButtons();
+}
+
+function toggleTeaching() {
+  if (teaching) { endTeaching(); return; }
+  if (!running || challenge) return;
+  teaching = { step: 0, since: performance.now(), samples: {}, done: false, closing: 0, lostAt: null };
+  dailyStartBtn.disabled = true;
+  showTeachButtons();
+}
+
+function forgetFace() {
+  personal = null;
+  try { localStorage.removeItem(FACE_KEY); } catch (err) { /* nothing was kept */ }
+  showTeachButtons();
+  setStatus("your taught face was removed");
+}
+
+function finishTeaching() {
+  const { model, rejected } = trainFaceModel(teaching.samples);
+  const names = rejected.map((label) => TEACH_STEPS.find((s) => s.label === label).text.toLowerCase());
+  let message;
+  if (model) {
+    personal = model;
+    try { localStorage.setItem(FACE_KEY, JSON.stringify(model)); } catch (err) { /* kept for this visit only */ }
+    message = names.length
+      ? `learned your face. ${names.join(", ")} looked too much like another, so not those.`
+      : "learned your face!";
+  } else {
+    message = "those looked too alike. try again with bigger expressions.";
+  }
+  teaching.done = true;
+  showOverlay({ big: model ? "😺" : "🙀", hint: message, phase: "teach" });
+  announce(message);
+  teaching.closing = setTimeout(endTeaching, 5000);
+}
+
+// deltas: this frame's blendshape changes, or null without a calibrated face.
+function teachTick(deltas) {
+  if (teaching.done) return;
+  const now = performance.now();
+  const step = TEACH_STEPS[teaching.step];
+  const round = `learning your face, ${teaching.step + 1} of ${TEACH_STEPS.length}`;
+  if (!deltas) {
+    // A frame or two without a face is normal; only a real absence restarts.
+    if (teaching.lostAt === null) teaching.lostAt = now;
+    if (now - teaching.lostAt < TEACH_LOST_MS) return;
+    teaching.since = now;       // start this face again once you are back
+    showOverlay({ round, big: step.text, hint: "face the camera", phase: "teach" });
+    return;
+  }
+  teaching.lostAt = null;
+  const held = now - teaching.since - TEACH_READY_MS;
+  if (held < 0) {
+    showOverlay({ round, big: step.text, hint: `get ready... ${Math.ceil(-held / 1000)}`, phase: "teach" });
+    return;
+  }
+  const samples = teaching.samples[step.label] || (teaching.samples[step.label] = []);
+  samples.push({ ...deltas });
+  showOverlay({ round, big: step.text, hint: "hold it", bars: true, phase: "teach" });
+  chTime.style.width = `${Math.min(100, (held / TEACH_HOLD_MS) * 100)}%`;
+  chHold.style.width = "0%";
+  if (held < TEACH_HOLD_MS || samples.length < MIN_SAMPLES) return;
+  teaching.step += 1;
+  teaching.since = now;
+  if (teaching.step === TEACH_STEPS.length) finishTeaching();
+}
 function challengeTick(faceRanked, gestures, faceVisible) {
   const c = challenge;
   if (!c) return;
@@ -1181,10 +1288,15 @@ el("save-share").addEventListener("click", saveShareImage);
 setSensitivity(DEFAULT_SENSITIVITY);
 if (debugOn && debugPanel) debugPanel.classList.remove("hidden");
 
+teachBtn.addEventListener("click", toggleTeaching);
+forgetBtn.addEventListener("click", forgetFace);
+showTeachButtons();
+
 el("res-close").addEventListener("click", () => resultsPanel.classList.add("hidden"));
 
 function recalibrate() {
   if (!running) return;
+  endTeaching();
   calibrator.startCalibration();
   smoothed = {};
   smoothedFace = {};
