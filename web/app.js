@@ -11,6 +11,7 @@ import {
 import { ReactionSource, PET_LIBRARY_URL } from "./reactions.js";
 import { captionFor } from "./captions.js";
 import { EmotionDetector } from "./emotion.js";
+import { Stabilizer, faceBox } from "./stabilize.js";
 import {
   PROMPTS, ROUND_LIMIT_MS, RoundTimer, dailyPrompts, dailyNumber, parsePromptList, isDateString,
   localDateString, scoreRun, formatSeconds, shareText, recordResult, currentStreak, isOfficialDone,
@@ -19,6 +20,7 @@ import {
 
 // Face runs on every new camera frame. Hands and the emotion model change more
 // slowly and each cost a model run on the main thread, so they are throttled.
+const MIN_PROCESS_MS = 28;      // a 60 fps camera is analysed every other frame
 const HAND_INTERVAL_MS = 100;
 const EMOTION_INTERVAL_MS = 100;
 const MOOD_SWITCH_COOLDOWN_MS = 1800;
@@ -68,12 +70,11 @@ const moodLine = el("mood");
 const startBtn = el("start");
 const stopBtn = el("stop");
 const recalBtn = el("recalibrate");
-const snapBtn = el("snapshot");
 const animalSel = el("animal");
 const stage = el("stage");
 const debugPanel = el("debug");
-const sensSlider = el("sensitivity");
-const sensValue = el("sens-value");
+const camFrame = el("cam-frame");
+const stabilizer = new Stabilizer();
 const attributionEl = el("attribution");
 
 const calibrator = new FaceCalibrator();
@@ -205,30 +206,49 @@ async function createWithFallback(Task, options) {
   throw lastErr;
 }
 
-async function loadModels() {
-  if (faceLandmarker && handLandmarker) return;
-  setStatus("loading the face and hand models, this takes a few seconds the first time");
+// Shared by the early preload and by Start, so nothing downloads twice. A
+// failed load is forgotten, so the next Start tries again.
+let modelsLoading = null;
+
+function loadModels() {
+  if (!modelsLoading) {
+    modelsLoading = fetchModels().catch((err) => { modelsLoading = null; throw err; });
+  }
+  return modelsLoading;
+}
+
+// Fetches the models while the visitor reads the page, so Start is quick.
+// Skipped when the browser asks to save data or the connection is very slow.
+function preload() {
+  const net = navigator.connection;
+  if (net && (net.saveData || /2g/.test(net.effectiveType || ""))) return;
+  loadModels().catch((err) => console.warn("preload failed, will retry on Start:", err && err.message ? err.message : err));
+  emotion.load();
+}
+
+async function fetchModels() {
   const { FilesetResolver, FaceLandmarker, HandLandmarker } = await import(MEDIAPIPE_MODULE);
   vision = await FilesetResolver.forVisionTasks(WASM_ROOT);
 
-  if (!faceLandmarker) {
-    const face = await createWithFallback(FaceLandmarker, {
+  const [face, hand] = await Promise.all([
+    faceLandmarker ? null : createWithFallback(FaceLandmarker, {
       baseOptions: { modelAssetPath: FACE_MODEL },
       runningMode: "VIDEO",
       numFaces: 1,
       outputFaceBlendshapes: true,
-    });
+    }),
+    handLandmarker ? null : createWithFallback(HandLandmarker, {
+      baseOptions: { modelAssetPath: HAND_MODEL },
+      runningMode: "VIDEO",
+      numHands: 2,
+      minHandDetectionConfidence: 0.6,
+    }),
+  ]);
+  if (face) {
     faceLandmarker = face.task;
     delegateUsed = face.delegate;
   }
-
-  const hand = await createWithFallback(HandLandmarker, {
-    baseOptions: { modelAssetPath: HAND_MODEL },
-    runningMode: "VIDEO",
-    numHands: 2,
-    minHandDetectionConfidence: 0.6,
-  });
-  handLandmarker = hand.task;
+  if (hand) handLandmarker = hand.task;
 }
 
 async function startCamera() {
@@ -237,7 +257,7 @@ async function startCamera() {
     throw Object.assign(new Error("no camera API"), { name: "NoCameraApi" });
   }
   stream = await navigator.mediaDevices.getUserMedia({
-    video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: "user" },
+    video: { width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 60 }, facingMode: "user" },
     audio: false,
   });
   // Fires when the camera is unplugged or its permission is taken away, not
@@ -418,7 +438,7 @@ function drawMesh(landmarks) {
     c.height = video.videoHeight;
   }
   overlayCtx.clearRect(0, 0, c.width, c.height);
-  if (!landmarks || !landmarks.length) return;
+  if (!debugOn || !landmarks || !landmarks.length) return;
 
   // Mirrored to match the flipped video so the dots sit on your face.
   overlayCtx.fillStyle = "rgba(120, 224, 143, 0.75)";
@@ -427,8 +447,22 @@ function drawMesh(landmarks) {
   }
 }
 
+// Moves the picture (not what the models read) to keep the face steady. Hands
+// in view or a hand round ease it back out so they are not cropped away.
+function stabilize(landmarks, dt) {
+  const view = camFrame.parentElement;
+  if (!view.clientHeight || !video.videoHeight) return;
+  const wantsHands = lastGestures.length > 0 ||
+    !!(challenge && PROMPTS[challenge.prompts[challenge.index]].kind === "gesture");
+  const t = stabilizer.update(landmarks ? faceBox(landmarks) : null, dt,
+    video.videoWidth / video.videoHeight, view.clientWidth / view.clientHeight, wantsHands);
+  camFrame.style.transform =
+    `translate(${(t.x * 100).toFixed(2)}%, ${(t.y * 100).toFixed(2)}%) scale(${t.scale.toFixed(3)})`;
+}
+
 let fpsValue = 0;
 function processFrame(nowMs) {
+  if (lastFrameAt !== null && nowMs - lastFrameAt < MIN_PROCESS_MS) return;
   const dt = lastFrameAt === null ? 0 : (nowMs - lastFrameAt) / 1000;
   lastFrameAt = nowMs;
   if (dt > 0) fpsValue = fpsValue ? fpsValue * 0.9 + (1 / dt) * 0.1 : 1 / dt;
@@ -440,15 +474,23 @@ function processFrame(nowMs) {
   let deltas = null;
   let faceFound = false;
 
+  // The hand and emotion models each cost tens of milliseconds, so they never
+  // run on the same frame; whichever has waited longer goes first.
+  const handWaiting = now - lastHandDetect;
+  const emotionWaiting = now - lastEmotionDetect;
+  const emotionCanRun = emotion.ready && !emotionBusy && emotionWaiting >= EMOTION_INTERVAL_MS;
+  const handTurn = handWaiting >= HAND_INTERVAL_MS && (!emotionCanRun || handWaiting >= emotionWaiting);
+
   try {
     const faceResult = faceLandmarker.detectForVideo(video, nowMs);
     const shapes = faceResult.faceBlendshapes && faceResult.faceBlendshapes[0];
     const landmarks = faceResult.faceLandmarks && faceResult.faceLandmarks[0];
     drawMesh(landmarks);
+    stabilize(landmarks, dt);
 
     // Emotion model, throttled, never two runs at once: the model and its
     // scratch canvas are shared state.
-    if (emotion.ready && landmarks && !emotionBusy && now - lastEmotionDetect >= EMOTION_INTERVAL_MS) {
+    if (!handTurn && emotionCanRun && landmarks) {
       lastEmotionDetect = now;
       emotionBusy = true;
       const epoch = faceEpoch;
@@ -475,7 +517,7 @@ function processFrame(nowMs) {
     console.warn("face frame skipped:", err.message);
   }
 
-  if (now - lastHandDetect >= HAND_INTERVAL_MS) {
+  if (handTurn) {
     lastHandDetect = now;
     try {
       const handResult = handLandmarker.detectForVideo(video, nowMs);
@@ -568,7 +610,6 @@ function setRunningUi(isRunning) {
   stage.classList.toggle("live", isRunning);
   recalBtn.disabled = !isRunning;
   if (stopBtn) stopBtn.disabled = !isRunning;
-  if (snapBtn) snapBtn.disabled = !isRunning;
   startBtn.disabled = isRunning;
   startBtn.textContent = isRunning ? "Running" : "Start camera";
 }
@@ -593,12 +634,10 @@ async function startUp() {
     announce("");
     setStatus("asking for camera permission");
     cameraEnded = false;
+    const models = loadModels().then(() => null, (err) => err || new Error("model load failed"));
     await startCamera();
-    try {
-      await loadModels();
-    } catch (err) {
-      throw Object.assign(err instanceof Error ? err : new Error(String(err)), { stage: "models" });
-    }
+    const failed = await models;
+    if (failed) throw Object.assign(failed instanceof Error ? failed : new Error(String(failed)), { stage: "models" });
     if (cameraEnded) {
       stopCamera();
       setRunningUi(false);
@@ -622,6 +661,8 @@ async function startUp() {
     lastFerScores = null;
     lastGestures = [];
     lastGestureTags = {};
+    stabilizer.reset();
+    camFrame.style.transform = "";
     reactions.warm(["neutral", "happy"]);
     running = true;
     setRunningUi(true);
@@ -649,11 +690,7 @@ function stop() {
   setStatus("camera off");
 }
 
-// ---------------------------------------------------------------------------
-// Snapshot: your mirrored webcam frame next to the reaction, with the caption,
-// saved as a PNG on your device. Nothing is uploaded.
-// ---------------------------------------------------------------------------
-
+// Fills a box with an image, cropping to fit, for the share image.
 function drawCover(ctx, source, sw, sh, dx, dy, dw, dh, mirror = false) {
   const scale = Math.max(dw / sw, dh / sh);
   const w = sw * scale, h = sh * scale;
@@ -693,64 +730,6 @@ function drawCaptionLine(ctx, text, cx, y, maxWidth, baseline) {
   ctx.fillStyle = "#fff";
   ctx.strokeText(text, cx, y);
   ctx.fillText(text, cx, y);
-}
-
-function takeSnapshot() {
-  if (!running || !video.videoWidth) return;
-  const W = 640, H = 480;
-  const canvas = document.createElement("canvas");
-  canvas.width = W * 2;
-  canvas.height = H;
-  const ctx = canvas.getContext("2d");
-  ctx.fillStyle = "#1c1e28";
-  ctx.fillRect(0, 0, W * 2, H);
-  drawCover(ctx, video, video.videoWidth, video.videoHeight, 0, 0, W, H, true);
-
-  const clip = !!displayedEntry && displayedEntry.type === "mp4";
-  const shown = clip ? reactionClip : showingPrimary ? reactionImg : reactionImgNext;
-  const sw = clip ? shown.videoWidth : shown.naturalWidth;
-  const sh = clip ? shown.videoHeight : shown.naturalHeight;
-  const ready = clip ? shown.readyState >= 2 : shown.complete;
-  let note = "";
-  if (displayedEntry && displayedEntry.cors && ready && sw) {
-    drawCover(ctx, shown, sw, sh, W, 0, W, H);
-  } else if (displayedEntry) {
-    note = "this photo's host does not allow saving it";
-  }
-
-  if (displayedCaption) {
-    drawCaptionLine(ctx, displayedCaption.top, W + W / 2, 16, W - 32, "top");
-    drawCaptionLine(ctx, displayedCaption.bottom, W + W / 2, H - 16, W - 32, "bottom");
-  }
-  ctx.font = "13px system-ui, sans-serif";
-  ctx.textBaseline = "bottom";
-  ctx.fillStyle = "rgba(255,255,255,0.85)";
-  if (displayedEntry && displayedEntry.attribution) {
-    ctx.textAlign = "right";
-    ctx.fillText(displayedEntry.attribution, W * 2 - 10, H - 64);
-  }
-  if (note) {
-    ctx.textAlign = "center";
-    ctx.fillText(note, W + W / 2, H / 2);
-  }
-
-  try {
-    canvas.toBlob((blob) => {
-      if (!blob) { setStatus("could not save the snapshot"); return; }
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
-      a.href = url;
-      a.download = `memecatz-${stamp}.png`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 5000);
-    }, "image/png");
-  } catch (err) {
-    console.warn("snapshot failed:", err.message);
-    setStatus("could not save the snapshot");
-  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1200,28 +1179,9 @@ el("save-share").addEventListener("click", saveShareImage);
 // ---------------------------------------------------------------------------
 
 setSensitivity(DEFAULT_SENSITIVITY);
-if (sensSlider) {
-  sensSlider.value = String(DEFAULT_SENSITIVITY);
-  if (sensValue) sensValue.textContent = DEFAULT_SENSITIVITY.toFixed(1);
-  sensSlider.addEventListener("input", () => {
-    const v = parseFloat(sensSlider.value);
-    setSensitivity(v);
-    if (sensValue) sensValue.textContent = v.toFixed(1);
-  });
-}
+if (debugOn && debugPanel) debugPanel.classList.remove("hidden");
 
-const debugBtn = el("toggle-debug");
-if (debugBtn) {
-  if (debugOn && debugPanel) {
-    debugPanel.classList.remove("hidden");
-    debugBtn.textContent = "Hide detail";
-  }
-  debugBtn.addEventListener("click", () => {
-    debugOn = !debugOn;
-    if (debugPanel) debugPanel.classList.toggle("hidden", !debugOn);
-    debugBtn.textContent = debugOn ? "Hide detail" : "Show detail";
-  });
-}
+el("res-close").addEventListener("click", () => resultsPanel.classList.add("hidden"));
 
 function recalibrate() {
   if (!running) return;
@@ -1234,17 +1194,14 @@ function recalibrate() {
 startBtn.addEventListener("click", start);
 if (stopBtn) stopBtn.addEventListener("click", stop);
 recalBtn.addEventListener("click", recalibrate);
-if (snapBtn) snapBtn.addEventListener("click", takeSnapshot);
 
-// Keyboard shortcuts: c recalibrates, s saves a snapshot. Ignored while typing
-// in a field or using a slider or menu.
+// Keyboard shortcut: c recalibrates. Ignored while typing in a field or using
+// a menu.
 document.addEventListener("keydown", (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
   const tag = e.target && e.target.tagName;
   if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
-  const key = e.key.toLowerCase();   // also with Caps Lock on
-  if (key === "c") recalibrate();
-  if (key === "s" && running) takeSnapshot();
+  if (e.key.toLowerCase() === "c") recalibrate();   // also with Caps Lock on
 });
 
 if (animalSel)
@@ -1261,6 +1218,9 @@ function refreshDaily() {
 }
 document.addEventListener("visibilitychange", refreshDaily);
 setInterval(refreshDaily, 60000);
+
+if (document.readyState === "complete") setTimeout(preload, 300);
+else window.addEventListener("load", () => setTimeout(preload, 300));
 
 // Free the camera if the tab is closed or navigated away.
 window.addEventListener("pagehide", () => { if (running) stop(); });

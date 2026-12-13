@@ -2,10 +2,10 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>MemeCatz: your face, their reaction</title>
 <meta name="description" content="Make a face and a real cat or dog reacts, live in your browser. Your camera never leaves your device.">
-<meta name="theme-color" content="#12131a">
+<meta name="theme-color" content="#0c0c0e">
 <meta property="og:type" content="website">
 <meta property="og:title" content="MemeCatz">
 <meta property="og:description" content="Make a face and a real cat or dog reacts, live in your browser.">
@@ -16,133 +16,113 @@
 <meta property="og:image:alt" content="A real dog raising a paw, next to the name MemeCatz">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="canonical" href="https://memecatz.lhieu020304.workers.dev/">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preconnect" href="https://storage.googleapis.com" crossorigin>
-<link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body class="app">
 
-<header>
+<header class="top">
   <h1>MemeCatz</h1>
-  <p class="tagline">Your face. Their reaction. Live. From real cats and dogs.</p>
-</header>
-
-<main>
-  <noscript><p class="noscript">MemeCatz needs JavaScript to use your camera. Please turn it on.</p></noscript>
   <div class="modes" role="group" aria-label="Mode">
     <button id="mode-free" class="mode-btn" aria-pressed="true">Free play</button>
     <button id="mode-daily" class="mode-btn" aria-pressed="false">Daily challenge</button>
   </div>
+</header>
 
-  <section id="daily" class="daily hidden" aria-label="Daily challenge">
-    <p id="daily-info" class="daily-info"></p>
-    <button id="daily-start" class="primary">Play today's challenge</button>
-  </section>
+<main>
+  <noscript><p class="noscript">MemeCatz needs JavaScript to use your camera. Please turn it on.</p></noscript>
 
   <div id="stage" class="stage">
-    <div class="panel">
-      <video id="webcam" playsinline muted aria-label="your camera"></video>
-      <canvas id="overlay" class="overlay" aria-hidden="true"></canvas>
-      <div class="loader" aria-hidden="true"></div>
-      <div id="ch-overlay" class="ch-overlay hidden">
-        <div id="ch-round" class="ch-round"></div>
-        <div id="ch-big" class="ch-big" aria-live="polite"></div>
-        <div id="ch-hint" class="ch-hint"></div>
-        <div id="ch-bars" class="ch-bars hidden" aria-hidden="true">
-          <div class="ch-bar"><div id="ch-time" class="ch-fill"></div></div>
-          <div class="ch-bar ch-hold"><div id="ch-hold" class="ch-fill"></div></div>
-        </div>
-      </div>
-      <div class="label">you</div>
-    </div>
-
-    <div class="panel">
+    <div class="them">
       <img id="reaction" class="reaction" alt="">
       <img id="reaction-next" class="reaction" alt="">
       <video id="reaction-clip" class="reaction" muted loop playsinline preload="auto"></video>
-      <div id="placeholder" class="placeholder">press start</div>
+      <div id="placeholder" class="placeholder">make a face</div>
       <div class="caption" aria-live="polite">
         <span id="cap-top" class="cap-top"></span>
         <span id="cap-bottom" class="cap-bottom"></span>
       </div>
-      <div class="label">them</div>
       <div id="attribution" class="attribution"></div>
     </div>
+
+    <div class="you">
+      <div id="cam-frame" class="cam-frame">
+        <video id="webcam" playsinline muted aria-label="your camera"></video>
+        <canvas id="overlay" class="overlay" aria-hidden="true"></canvas>
+      </div>
+    </div>
+
+    <p id="mood" class="mood"></p>
+
+    <div id="ch-overlay" class="ch-overlay hidden">
+      <div id="ch-round" class="ch-round"></div>
+      <div id="ch-big" class="ch-big" aria-live="polite"></div>
+      <div id="ch-hint" class="ch-hint"></div>
+      <div id="ch-bars" class="ch-bars hidden" aria-hidden="true">
+        <div class="ch-bar"><div id="ch-time" class="ch-fill"></div></div>
+        <div class="ch-bar ch-hold"><div id="ch-hold" class="ch-fill"></div></div>
+      </div>
+    </div>
+
+    <div class="start-screen">
+      <p class="pitch">Make a face.<br>A real cat or dog reacts.</p>
+      <button id="start" class="primary">Start camera</button>
+      <p class="fine">Your camera stays on your device. <a href="privacy.html">Privacy</a></p>
+    </div>
+
+    <section id="daily" class="daily hidden" aria-label="Daily challenge">
+      <p class="pitch">Five faces and hand signs.<br>Six seconds each.</p>
+      <button id="daily-start" class="primary">Play today's challenge</button>
+      <p id="daily-info" class="fine"></p>
+    </section>
+
+    <div class="loader" aria-hidden="true"></div>
+
+    <section id="results" class="results hidden" aria-live="polite">
+      <h2 id="res-title" class="res-title"></h2>
+      <p id="res-score" class="res-score"></p>
+      <p id="res-note" class="res-note"></p>
+      <ol id="res-rounds" class="res-rounds"></ol>
+      <label for="share-text" class="sr-only">Your result, ready to share</label>
+      <textarea id="share-text" class="share-text" rows="3" readonly></textarea>
+      <div class="share-row">
+        <button id="copy-share" class="primary">Copy result</button>
+        <button id="save-share">Save image</button>
+        <button id="res-close">Close</button>
+      </div>
+      <label class="share-face"><input id="share-face" type="checkbox"> include my face in the image</label>
+      <p id="share-status" class="share-status"></p>
+    </section>
   </div>
 
-  <div class="controls">
-    <button id="start" class="primary">Start camera</button>
-    <button id="stop" disabled>Stop</button>
-    <button id="recalibrate" disabled title="or press c">Recalibrate</button>
-    <button id="snapshot" disabled title="or press s">Save snapshot</button>
-    <button id="skip" class="hidden">Skip</button>
-    <label for="animal">React with</label>
-    <select id="animal">
-      <option value="cat">cats</option>
-      <option value="dog">dogs</option>
-    </select>
-  </div>
-
-  <p id="mood" class="mood"></p>
   <p id="status" class="status"></p>
   <p id="alert" class="sr-only" role="alert"></p>
 
-  <section id="results" class="results hidden" aria-live="polite">
-    <h2 id="res-title" class="res-title"></h2>
-    <p id="res-score" class="res-score"></p>
-    <p id="res-note" class="res-note"></p>
-    <ol id="res-rounds" class="res-rounds"></ol>
-    <label for="share-text" class="share-label">Share your result</label>
-    <textarea id="share-text" class="share-text" rows="3" readonly></textarea>
-    <div class="share-row">
-      <button id="copy-share">Copy result</button>
-      <button id="save-share">Save image</button>
-      <label class="share-face"><input id="share-face" type="checkbox"> include my face</label>
+  <div class="bar">
+    <div class="bar-left">
+      <label for="animal" class="sr-only">React with</label>
+      <select id="animal">
+        <option value="cat">Cats</option>
+        <option value="dog">Dogs</option>
+      </select>
     </div>
-    <p id="share-status" class="share-status"></p>
-  </section>
+    <div class="bar-mid">
+      <button id="stop" class="shutter" disabled aria-label="Stop camera" title="Stop camera"><span></span></button>
+      <button id="skip" class="hidden">Skip</button>
+    </div>
+    <div class="bar-right">
+      <button id="recalibrate" disabled title="Learn your relaxed face again (c)">
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>
+        Reset face
+      </button>
+    </div>
+  </div>
 
-  <details class="advanced">
-    <summary>Advanced</summary>
-    <div class="advanced-row">
-      <label for="sensitivity">Sensitivity</label>
-      <input id="sensitivity" type="range" min="0.6" max="3" step="0.1" value="1.3">
-      <span id="sens-value" class="sens-value">1.3</span>
-      <button id="toggle-debug">Show detail</button>
-    </div>
-    <pre id="debug" class="debug hidden"></pre>
-  </details>
+  <pre id="debug" class="debug hidden"></pre>
 </main>
-
-<section class="about">
-  <h2>How it works</h2>
-  <p>
-    Press Start, hold a relaxed face for two seconds, then make a face or a hand
-    sign and a real cat or dog reacts. Try the Daily challenge for five new
-    prompts every day.
-  </p>
-
-  <h2>Privacy</h2>
-  <p>
-    Your camera stays on your device and is never uploaded, and this site has no
-    cookies or ads. Reactions and face tools load from services such as Giphy and
-    Google, which see your IP address, and Giphy also gets a mood search like
-    "happy cat".
-  </p>
-
-  <h2>Also available as a desktop app</h2>
-  <p>
-    The original version runs locally in Python, with support for several faces
-    at once and optional live captions when you supply your own keys.
-    <a href="https://github.com/hle0110/memecatz">Source and downloads on GitHub</a>.
-  </p>
-</section>
-
-<footer>
-  <p>MIT licensed. Built with MediaPipe and LiteRT. Reactions from GIPHY, The Cat API, the Dog CEO API, and pet clips credited where they show.</p>
-</footer>
 
 <script type="module" src="app.js"></script>
 </body>

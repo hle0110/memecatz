@@ -19,6 +19,10 @@ Cloudflare settings: the secret `GIPHY_API_KEY` is set and confirmed working (th
 1. Bug fixes (PR #15, `494d2b5`): pressing Start and Daily Play together, a camera that stops, browsers without camera access, late reaction loads, switching animals while loading, the streak with blocked storage and after flying west, and desktop snapshots in folders with non-English names. Checked with new tests, headless browser reproductions and one Daily challenge smoke run.
 2. Launch work: phone layouts that fit one screen with larger touch targets, a readable footer, screen reader alerts for camera problems, updated privacy text, the shared link picture, `robots.txt`, a sitemap and `docs/LAUNCH.md`. The site stays in English.
 
+## December 13: camera layout
+
+The page is now a camera screen: the reaction fills it, your camera sits in a corner and takes the screen during a challenge round. Kept: free play, Daily challenge, the cats or dogs choice, Reset face. Removed from the web page: save snapshot, the sensitivity slider and detail button (`?debug=1` still works), and the on-page explanations (privacy moved to `privacy.html`). Added face stabilization, a 60 fps camera request and early model loading; in headless Chromium, Start to live fell from 6 to 13 seconds to under 0.3 seconds once models had loaded. A trained gesture model (MediaPipe GestureRecognizer) was tried and rejected: on 105 rotated, shrunk and dimmed sample hands the current rules got 105 right and the model 64.
+
 ## Open
 
 1. Five starter moods have no clips yet: cat stop, cat approval, dog approval, dog sad, dog suspicious.

@@ -41,6 +41,9 @@ jobs:
       - name: Web page tests
         run: node --test tests/web_page.test.mjs
 
+      - name: Camera stabilizer tests
+        run: node --test tests/web_stabilize.test.mjs
+
   full:
     runs-on: ubuntu-latest
     strategy:
