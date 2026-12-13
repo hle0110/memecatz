@@ -108,16 +108,18 @@
         <option value="cat">Cats</option>
         <option value="dog">Dogs</option>
       </select>
+      <button id="forget" class="hidden">Forget my face</button>
     </div>
     <div class="bar-mid">
       <button id="stop" class="shutter" disabled aria-label="Stop camera" title="Stop camera"><span></span></button>
       <button id="skip" class="hidden">Skip</button>
     </div>
     <div class="bar-right">
-      <button id="recalibrate" disabled title="Learn your relaxed face again (c)">
+      <button id="recalibrate" disabled title="Learn your relaxed face again (c)" aria-label="Reset face">
         <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>
-        Reset face
+        <span class="wide-only">Reset face</span>
       </button>
+      <button id="teach" disabled>Teach my face</button>
     </div>
   </div>
 

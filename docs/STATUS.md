@@ -23,6 +23,10 @@ Cloudflare settings: the secret `GIPHY_API_KEY` is set and confirmed working (th
 
 The page is now a camera screen: the reaction fills it, your camera sits in a corner and takes the screen during a challenge round. Kept: free play, Daily challenge, the cats or dogs choice, Reset face. Removed from the web page: save snapshot, the sensitivity slider and detail button (`?debug=1` still works), and the on-page explanations (privacy moved to `privacy.html`). Added face stabilization, a 60 fps camera request and early model loading; in headless Chromium, Start to live fell from 6 to 13 seconds to under 0.3 seconds once models had loaded. A trained gesture model (MediaPipe GestureRecognizer) was tried and rejected: on 105 rotated, shrunk and dimmed sample hands the current rules got 105 right and the model 64.
 
+## December 13: teach your face
+
+Web only: Teach my face (`web/personal.js`, see `docs/ARCHITECTURE.md`). Tested on made-up expression data and by checking that a test video with one unchanging face is refused; the gain for a real person's face has not been measured. The desktop app does not have it.
+
 ## Open
 
 1. Five starter moods have no clips yet: cat stop, cat approval, dog approval, dog sad, dog suspicious.
