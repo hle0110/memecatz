@@ -25,7 +25,7 @@ from captions import STATIC_CAPTIONS  # noqa: E402
 from reactions import MOOD_QUERIES, DOG_BREEDS, queries_for_mood  # noqa: E402
 from reactions import (  # noqa: E402
     PET_LIBRARY_DIR, PET_LIBRARY_PATH, PET_TYPES, PET_PERMISSIONS,
-    library_entries, next_library_item, pet_credit_line, load_pet_library,
+    library_entries, any_library_entries, next_library_item, pet_credit_line, load_pet_library,
 )
 from vision import classify_gesture, GESTURE_TO_TAGS, BLENDSHAPE_NAMES, EmotionDetector, EMOTION_PADDING, EMOTION_OFFSET_X, EMOTION_OFFSET_Y  # noqa: E402
 
@@ -239,6 +239,8 @@ def main():
     fallbacks = sum(1 for w in walks for step in w if step == "giphy")
     check(f"pet library lookup and Giphy fallback identical on {len(walks)} random libraries "
           f"({used} library picks, {fallbacks} fallbacks)", bad == 0, f"{bad} differ")
+    check("the last resort picks from the same clips in both apps",
+          [any_library_entries(c["library"], c["animal"]) for c in library_cases] == js["petAny"])
     real = load_pet_library()
     file_walks = [_library_walk(dict(c, library=real)) for c in file_walk_cases]
     check("the checked-in library picks the same clips and fallbacks in both apps", file_walks == js["petFileWalks"])

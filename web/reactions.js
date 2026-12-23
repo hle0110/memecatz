@@ -11,8 +11,8 @@
 //      needed. Used only when Giphy is not configured or not reachable, so the
 //      two sources are never mixed while Giphy is working.
 //
-// If everything fails the page shows an honest waiting state rather than a
-// substitute image. All requests are plain GETs with no custom headers, which
+// If everything fails, any clip from the library is shown whatever its mood,
+// and without one the page shows an honest waiting state, never a fake. All requests are plain GETs with no custom headers, which
 // avoids a CORS preflight.
 
 const CONFIG_URL = "/api/config";
@@ -156,6 +156,20 @@ export function nextLibraryItem(entries, cursor, excludeKey = null) {
   return [entries[idx], idx + 1];
 }
 
+// Every usable clip of an animal, whatever its mood, or of the other animal if
+// it has none. The last resort when no outside source answers.
+export function anyLibraryEntries(library, animal = "cat") {
+  const first = animal === "dog" ? "dog" : "cat";
+  for (const kind of [first, first === "dog" ? "cat" : "dog"]) {
+    const table = library && typeof library === "object" ? library[kind] : null;
+    if (!table || typeof table !== "object") continue;
+    const entries = Object.keys(table).flatMap((mood) =>
+      libraryEntries(library, mood, kind).map((item) => ({ ...item, mood, animal: kind })));
+    if (entries.length) return entries;
+  }
+  return [];
+}
+
 // The credit shown under a library item, the same text on desktop.
 export function petCreditLine(credit) {
   return `Pet clip: ${credit}`;
@@ -214,6 +228,7 @@ export class ReactionSource {
     this.inflight = new Set();
     this.seen = new Set();
     this.libraryCursor = {};       // mood -> which library item is next
+    this.anyCursor = 0;            // the same, for the last resort
   }
 
   setLibrary(library) {
@@ -390,6 +405,15 @@ export class ReactionSource {
     if (photosNeeded && this.generalPool.length < MIN_POOL) this._fetchGeneral();
   }
 
+  // Photos could not be fetched either: any clip of our own beats nothing.
+  _lastResort(excludeKey) {
+    if (!this.failedAt.general) return null;      // still loading, not failed
+    const [item, cursor] = nextLibraryItem(anyLibraryEntries(this.library, this.animal), this.anyCursor, excludeKey);
+    if (!item) return null;
+    this.anyCursor = cursor;
+    return libraryReaction(item, item.mood, item.animal);
+  }
+
   // Next entry for the strongest mood that has one: the pet library for that
   // mood first, else Giphy. Giphy results come out in the order Giphy ranked
   // them. Returns null while everything is loading.
@@ -413,7 +437,7 @@ export class ReactionSource {
 
     let candidates = this.generalPool.filter((e) => e.key !== excludeKey);
     if (!candidates.length) candidates = this.generalPool;
-    if (!candidates.length) return null;
+    if (!candidates.length) return this._lastResort(excludeKey);
     const chosen = candidates[Math.floor(Math.random() * candidates.length)];
     this.generalPool = this.generalPool.filter((e) => e.key !== chosen.key);
     this.seen.add(chosen.key);

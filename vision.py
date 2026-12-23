@@ -16,6 +16,7 @@ import time
 import cv2
 import numpy as np
 import mediapipe as mp
+import shutil
 import requests
 
 def _load_tflite_interpreter():
@@ -47,7 +48,8 @@ TFLiteInterpreter = _load_tflite_interpreter()
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))          # project root (this file lives at the top level)
 ASSETS_DIR = os.path.join(BASE_DIR, "assets")                    # bundled with the code
-MODEL_CACHE_DIR = os.path.join(BASE_DIR, "model_cache")          # downloaded once on first run, cached after that
+MODEL_CACHE_DIR = os.path.join(BASE_DIR, "model_cache")          # filled on first run, reused after that
+BUNDLED_MODELS_DIR = os.path.join(BASE_DIR, "web", "vendor", "models-1")  # shared with the website
 
 
 def _dist(a, b):
@@ -203,12 +205,23 @@ def _write_download_status(status):
 
 
 def ensure_model(path, url):
-    """Downloads a model file once. Returns True if it is available locally.
+    """Gets a model file once, from the code's own copy or else by download. Returns True if it is available locally.
 
     A failed download is not retried for an hour, so an offline start stays fast.
     """
     if os.path.isfile(path) and os.path.getsize(path) > 0:
         return True
+
+    # The website's own copy of the same file ships with the code.
+    bundled = os.path.join(BUNDLED_MODELS_DIR, os.path.basename(path))
+    try:
+        if os.path.getsize(bundled) > 0:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            shutil.copyfile(bundled, path + ".part")
+            os.replace(path + ".part", path)
+            return True
+    except OSError:
+        pass  # not in this copy of the code: download it instead
 
     key = os.path.basename(path)
     status = _read_download_status()

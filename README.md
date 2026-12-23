@@ -14,6 +14,8 @@ Install Python from python.org. Then open this folder and run `./run.sh` on a Ma
 
 For animated reactions that match your mood, get a free key at developers.giphy.com and start the app with `--giphy-key YOUR_KEY`. Add `--animal dog` for dogs instead of cats.
 
+If you got the app with git, it updates itself when you start it.
+
 ## Having trouble?
 
 If the camera does not open, close other apps that use it. If setup fails, delete the `.venv` folder and start again.

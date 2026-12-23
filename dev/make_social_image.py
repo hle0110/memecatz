@@ -1,6 +1,6 @@
 """
 Draws the picture shown when the site's link is shared (web/social.jpg, 1200x630)
-and the phone home screen icon (web/apple-touch-icon.png).
+and the home screen icons (web/apple-touch-icon.png, web/icon-*.png).
 
   python dev/make_social_image.py
 
@@ -53,9 +53,9 @@ def social_image():
 
 def touch_icon():
     # The same dog, cropped to a square around the head.
-    image = frame()
-    image.crop((140, 0, 660, 520)).resize((180, 180), Image.LANCZOS).save(
-        os.path.join(ROOT, "web", "apple-touch-icon.png"), optimize=True)
+    head = frame().crop((140, 0, 660, 520))
+    for name, size in (("apple-touch-icon.png", 180), ("icon-192.png", 192), ("icon-512.png", 512)):
+        head.resize((size, size), Image.LANCZOS).save(os.path.join(ROOT, "web", name), optimize=True)
 
 
 if __name__ == "__main__":
@@ -63,4 +63,4 @@ if __name__ == "__main__":
         sys.exit(f"missing {SOURCE}")
     social_image()
     touch_icon()
-    print("wrote web/social.jpg and web/apple-touch-icon.png")
+    print("wrote web/social.jpg and the icons")

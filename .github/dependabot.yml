@@ -2,9 +2,8 @@
 # off routine version bumps, which raised the minimum versions and would drop
 # Python 3.10 and Intel Macs (mediapipe 0.10.21). Security updates still come
 # through once Dependabot alerts are on in the repository settings. GitHub
-# Actions versions in CI are checked weekly. The page's CDN imports in web/
-# (MediaPipe, LiteRT) are pinned in the code and are not covered here; check
-# those by hand.
+# Actions versions in CI are checked weekly. The page's bundled runtimes in
+# web/vendor/ (MediaPipe, LiteRT) are not covered here; see dev/vendor.sh.
 version: 2
 updates:
   - package-ecosystem: "pip"

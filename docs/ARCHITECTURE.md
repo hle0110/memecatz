@@ -37,7 +37,7 @@ MediaPipe FaceLandmarker (`face_landmarker/float16/1`) gives 52 blendshapes. The
 
 ### Emotion model
 
-mini_XCEPTION, 64x64 grayscale, 7 classes (angry, disgust, fear, happy, sad, surprise, neutral). The desktop finds the face with a Haar cascade; the web uses the face landmark box. Both then make the box square, add a 10 px offset, pad the frame by 40 px with the mean gray of its bottom two rows, crop, resize, convert to gray, and scale to [-1, 1]. The web gray conversion reproduces OpenCV exactly: `(r*9798 + g*19235 + b*3735 + 16384) >> 15`, checked on all 16.7 million pixels. The resize itself differs slightly (browser vs cv2). On web it runs every 100 ms with a guard against overlapping runs, through LiteRT.js loaded from `https://cdn.jsdelivr.net/npm/@litertjs/core@2.5.3/+esm`.
+mini_XCEPTION, 64x64 grayscale, 7 classes (angry, disgust, fear, happy, sad, surprise, neutral). The desktop finds the face with a Haar cascade; the web uses the face landmark box. Both then make the box square, add a 10 px offset, pad the frame by 40 px with the mean gray of its bottom two rows, crop, resize, convert to gray, and scale to [-1, 1]. The web gray conversion reproduces OpenCV exactly: `(r*9798 + g*19235 + b*3735 + 16384) >> 15`, checked on all 16.7 million pixels. The resize itself differs slightly (browser vs cv2). On web it runs every 100 ms with a guard against overlapping runs, through LiteRT.js.
 
 ### Hands
 
@@ -69,6 +69,8 @@ The own-pet library first: a mood with valid items in `web/pets/library.json` sh
 Teach my face asks for a relaxed face, smile, shock, anger and sadness, measuring each for 1.5 seconds. `web/personal.js` keeps the average blendshape changes for each (a nearest-average classifier) in `localStorage` key `memecatz.face`. An expression too much like the relaxed face, or like another, is not learned, so a blank face cannot be taught as "angry". Its answer is mixed into the moods read from the face, with less weight the less the current face resembles anything learned; hand signs are added afterwards, so they are never weakened. Without a taught face nothing changes. The desktop app has no equivalent (it saves calibration profiles only).
 
 ## Starting, stopping and loading
+
+The runtimes and models are served from `web/vendor/`, fetched by `dev/vendor.sh` at fixed versions and cached for good, since the version is part of each path. If any of them fails to load, the page switches to the public copies on jsDelivr and Google's storage, which is why the security policy still lists those hosts. The desktop app takes its face and hand models from the same folder. When Giphy and the photo services all fail, both apps show any pet library clip whatever its mood.
 
 The page fetches the face, hand and emotion models shortly after it loads (not when the browser asks to save data or the connection is 2G), so Start is quick. The camera is asked for 60 fps; a camera that offers more than about 35 fps is analysed every other frame. The hand and emotion models never run on the same frame. The picture of you is steadied by `web/stabilize.js`: a One Euro filtered zoom of 1.1 to 1.35 that follows your face, easing back to the whole picture when hands are in view. It moves only what you see; detection reads the full frame.
 

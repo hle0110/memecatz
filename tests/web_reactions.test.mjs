@@ -159,6 +159,19 @@ test("a mood without library items falls back to Giphy as before", async () => {
   assert.deepEqual(queries.sort(), ["dog high five", "sad dog"]);
 });
 
+test("with every outside source down, any clip of our own is shown", async () => {
+  const down = async () => { throw new Error("offline"); };
+  const rs = new ReactionSource("cat", down);
+  rs.setLibrary({ dog: { stop: [clip("dog/stop-1.webp")] } });
+  assert.equal(rs.pick(["happy"]), null, "nothing while the first requests are on their way");
+  for (let i = 0; i < 5; i++) await tick();
+  const pick = rs.pick(["happy"]);
+  assert.equal(pick.key, "pet:dog/stop-1.webp");
+  assert.equal(pick.name, "stop dog reaction");
+  rs.setLibrary(null);
+  assert.equal(rs.pick(["happy"]), null, "and without a clip, nothing fake");
+});
+
 test("library items must be well formed", () => {
   assert.ok(isLibraryItem(clip("cat/approval.webp")));
   assert.ok(isLibraryItem(clip("approval.mp4")));
