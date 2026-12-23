@@ -230,7 +230,7 @@ def test_pet_library_comes_first_then_giphy():
     assert len(first["frames"]) == 4 and abs(sum(first["durations"]) - 0.4) < 1e-6
     assert second["frames"] and len(second["frames"]) <= GIPHY_MAX_FRAMES and abs(sum(second["durations"]) - 1.5) < 1e-6
     assert giphy_moods == ["sad"], "only the mood whose library file is missing asks Giphy"
-    assert missing["source"] == "unavailable"
+    assert missing["key"] == "pet:dog/stop-1.webp" or missing["key"] == "pet:dog/stop-2.mp4", "with nothing else, any clip"
 
 
 def _pet_clips():
@@ -309,6 +309,86 @@ def test_snapshots_and_photos_work_in_non_english_folders():
             app.SNAPSHOTS_DIR = real_dir
         assert reactions.read_image(os.path.join(folder, "missing.png")) is None
         assert reactions.read_image(blocker) is None
+
+
+def test_last_resort_needs_a_clip():
+    import tempfile
+    import reactions
+    with tempfile.TemporaryDirectory() as folder:
+        source = reactions.ReactionSource(folder, animal="cat")
+        source.pet_library = None
+        source.dataset.take_for_mood = lambda mood, exclude_key=None: None
+        source.dataset.get_general = lambda: []
+        assert source.pick(["happy"])["source"] == "unavailable"
+
+
+def test_models_come_from_the_bundled_copy():
+    import tempfile
+    import vision
+
+    def no_network(*args, **kwargs):
+        raise AssertionError("downloaded a file that ships with the code")
+
+    real_get = vision.requests.get
+    vision.requests.get = no_network
+    try:
+        with tempfile.TemporaryDirectory() as folder:
+            for name in ("face_landmarker.task", "hand_landmarker.task"):
+                path = os.path.join(folder, "cache", name)
+                assert vision.ensure_model(path, "https://example.invalid/")
+                assert os.path.getsize(path) == os.path.getsize(os.path.join(vision.BUNDLED_MODELS_DIR, name))
+    finally:
+        vision.requests.get = real_get
+
+
+def test_launcher_updates_only_a_clean_main():
+    import shutil
+    import subprocess
+    import tempfile
+    import run
+    if not shutil.which("git"):
+        return
+    with tempfile.TemporaryDirectory() as folder:
+        origin, copy = os.path.join(folder, "origin"), os.path.join(folder, "copy")
+
+        def git(where, *args):
+            subprocess.run(["git", "-C", where, "-c", "user.name=t", "-c", "user.email=t@example.invalid",
+                            "-c", "commit.gpgsign=false", *args], check=True, capture_output=True)
+
+        def release(text):
+            with open(os.path.join(origin, "file.txt"), "w") as handle:
+                handle.write(text)
+            git(origin, "add", "-A")
+            git(origin, "commit", "-m", text)
+
+        def content():
+            with open(os.path.join(copy, "file.txt")) as handle:
+                return handle.read()
+
+        os.makedirs(origin)
+        git(origin, "init", "-b", "main")
+        release("one")
+        subprocess.run(["git", "clone", "-q", origin, copy], check=True, capture_output=True)
+        real_base = run.BASE_DIR
+        run.BASE_DIR = copy
+        try:
+            assert run.update_from_git() is False, "nothing new"
+            release("two")
+            assert run.update_from_git() is True and content() == "two"
+            release("three")
+            with open(os.path.join(copy, "file.txt"), "w") as handle:
+                handle.write("my edit")
+            assert run.update_from_git() is False and content() == "my edit", "edits are left alone"
+            git(copy, "checkout", "--", "file.txt")
+            git(copy, "checkout", "-q", "-b", "mine")
+            assert run.update_from_git() is False and content() == "two", "other branches are left alone"
+            git(copy, "checkout", "-q", "main")
+            shutil.rmtree(origin)
+            assert run.update_from_git() is False and content() == "two", "offline is fine"
+            run.BASE_DIR = folder
+            assert run.update_from_git() is False, "a ZIP download has no .git"
+        finally:
+            run.BASE_DIR = real_base
 
 
 def main():

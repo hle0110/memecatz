@@ -1,6 +1,6 @@
 # Status
 
-Snapshot as of December 1, 2026. Check `git log --oneline -5` first, since anything below about pushes may be out of date.
+Snapshot as of December 22, 2026. Check `git log --oneline -5` first, since anything below about pushes may be out of date.
 
 ## Where things stand
 
@@ -27,6 +27,10 @@ The page is now a camera screen: the reaction fills it, your camera sits in a co
 
 Web only: Teach my face (`web/personal.js`, see `docs/ARCHITECTURE.md`). Tested on made-up expression data and by checking that a test video with one unchanging face is refused; the gain for a real person's face has not been measured. The desktop app does not have it.
 
+## December 22: built to be left alone
+
+See `docs/HANDOVER.md`. The face, hand and emotion tools are served by the site itself, with the public copies as backup; any pet clip shows when every reaction source is down; a Monday health check; the desktop launcher updates a clean git copy; the site can be added to a home screen; phones get their own share menu; issue forms. In headless Chromium with the site's security policy on, it ran with Google and jsDelivr blocked, with our own copies blocked, and with every outside service blocked. Bugs fixed: hands were not read while no face was in view, a dead image link left a gap of up to seven seconds, the last reaction showed behind the Start button, and the round result overlapped the caption.
+
 ## Open
 
 1. Five starter moods have no clips yet: cat stop, cat approval, dog approval, dog sad, dog suspicious.
@@ -37,7 +41,7 @@ Web only: Teach my face (`web/personal.js`, see `docs/ARCHITECTURE.md`). Tested 
 
 ## Maintenance
 
-Dependabot (`.github/dependabot.yml`, PRs #6 and #13) checks the GitHub Actions in CI every week, and for Python packages sends security updates only: its first routine bumps (PRs #7 to #11, closed) raised minimum versions, which failed CI on Python 3.10 and would have dropped Intel Macs. Security updates need Dependabot alerts turned on in the repository settings. It opens its pull requests as dependabot[bot]; to keep every commit on `main` authored by hle0110, its updates are re-applied on a hle0110 branch rather than merged directly. The CDN imports in `web/` are not covered and need a manual check. Merged branches were deleted on October 30. Pet clips have automatic checks and a preview sheet (`dev/pet_clips.py`, see `docs/PET_LIBRARY.md`); the dog stop clip passes them, with a visible loop seam (4.6x) because a high five cannot loop smoothly.
+Dependabot (`.github/dependabot.yml`, PRs #6 and #13) checks the GitHub Actions in CI every week, and for Python packages sends security updates only: its first routine bumps (PRs #7 to #11, closed) raised minimum versions, which failed CI on Python 3.10 and would have dropped Intel Macs. Security updates need Dependabot alerts turned on in the repository settings. It opens its pull requests as dependabot[bot]; to keep every commit on `main` authored by hle0110, its updates are re-applied on a hle0110 branch rather than merged directly. The bundled runtimes in `web/vendor/` are not covered; `dev/vendor.sh` updates them. Merged branches were deleted on October 30. Pet clips have automatic checks and a preview sheet (`dev/pet_clips.py`, see `docs/PET_LIBRARY.md`); the dog stop clip passes them, with a visible loop seam (4.6x) because a high five cannot loop smoothly.
 
 ## Daily challenge
 

@@ -176,6 +176,21 @@ def library_entries(library, mood, animal="cat"):
     ]
 
 
+def any_library_entries(library, animal="cat"):
+    """Every usable clip of an animal, whatever its mood, or of the other
+    animal if it has none. The last resort when no outside source answers."""
+    first = "dog" if animal == "dog" else "cat"
+    for kind in (first, "cat" if first == "dog" else "dog"):
+        table = library.get(kind) if isinstance(library, dict) else None
+        if not isinstance(table, dict):
+            continue
+        entries = [dict(item, mood=mood, animal=kind)
+                   for mood in table for item in library_entries(library, mood, kind)]
+        if entries:
+            return entries
+    return []
+
+
 def next_library_item(entries, cursor, exclude_key=None):
     """The library items take turns. Returns (item, next_cursor), skipping
     exclude_key when another item exists, or (None, cursor) for no items."""
@@ -619,25 +634,43 @@ class ReactionSource:
         self.animal = "dog" if animal == "dog" else "cat"
         self.pet_library = load_pet_library()
         self._pet_cursor = {}
+        self._any_cursor = 0
 
     def _take_pet(self, mood, exclude_key):
         """The next library item for the mood that loads, or None (use Giphy)."""
         entries = library_entries(self.pet_library, mood, self.animal)
         for _ in range(len(entries)):
             item, self._pet_cursor[mood] = next_library_item(entries, self._pet_cursor.get(mood, 0), exclude_key)
-            frames, durations = load_pet_media(item)
-            if frames:
-                return {
-                    "key": item["key"],
-                    "name": f"{mood} {self.animal} reaction",
-                    "image": frames[0],
-                    "frames": frames if len(frames) > 1 else None,
-                    "durations": durations if len(frames) > 1 else None,
-                    "source": "pet_library",
-                    "attribution": pet_credit_line(item["credit"]),
-                    "tags": [mood],
-                }
+            pick = self._pet_pick(item, mood, self.animal)
+            if pick:
+                return pick
         return None
+
+    def _last_resort(self, exclude_key):
+        """Any library clip that loads, whatever its mood, or None."""
+        entries = any_library_entries(self.pet_library, self.animal)
+        for _ in range(len(entries)):
+            item, self._any_cursor = next_library_item(entries, self._any_cursor, exclude_key)
+            pick = self._pet_pick(item, item["mood"], item["animal"])
+            if pick:
+                return pick
+        return None
+
+    @staticmethod
+    def _pet_pick(item, mood, animal):
+        frames, durations = load_pet_media(item)
+        if not frames:
+            return None
+        return {
+            "key": item["key"],
+            "name": f"{mood} {animal} reaction",
+            "image": frames[0],
+            "frames": frames if len(frames) > 1 else None,
+            "durations": durations if len(frames) > 1 else None,
+            "source": "pet_library",
+            "attribution": pet_credit_line(item["credit"]),
+            "tags": [mood],
+        }
 
     def describe_source(self):
         return self.dataset.describe_source()
@@ -646,7 +679,7 @@ class ReactionSource:
         """
         A reaction for the strongest mood that has one, walking down the
         ranked moods: the pet library for that mood first, else Giphy. Then a
-        backup photo. Returns a dict with "image"
+        backup photo, then any library clip. Returns a dict with "image"
         (first frame) and, for animations, "frames" and "durations".
         """
         moods = list(mood_tags) if mood_tags else ["neutral"]
@@ -695,6 +728,10 @@ class ReactionSource:
                         "attribution": choice.get("attribution"),
                         "tags": [primary_mood],
                     }
+
+        pet = self._last_resort(exclude_key)
+        if pet:
+            return pet
 
         return {
             "key": f"unavailable:{primary_mood}",

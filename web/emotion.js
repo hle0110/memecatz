@@ -8,11 +8,15 @@
 // slightly from the desktop app.
 
 const LITERT_VERSION = "2.5.3";
-// jsDelivr's +esm build rewrites the package's bare "@litertjs/wasm-utils"
-// import into a URL. The plain dist/index.js cannot load in a browser without
-// a bundler, which is why the emotion model never ran before.
-const LITERT_MODULE = `https://cdn.jsdelivr.net/npm/@litertjs/core@${LITERT_VERSION}/+esm`;
-const LITERT_WASM = `https://cdn.jsdelivr.net/npm/@litertjs/core@${LITERT_VERSION}/wasm/`;
+// This site's own copy first (dev/vendor.sh), the public one if that fails.
+// The package imports another one by name, which a browser cannot do, so both
+// copies are builds with that import resolved.
+const own = (path) => new URL(`./vendor/litert-${LITERT_VERSION}/${path}`, import.meta.url).href;
+const PUBLIC_LITERT = `https://cdn.jsdelivr.net/npm/@litertjs/core@${LITERT_VERSION}`;
+const LITERT_SOURCES = [
+  { module: own("litert.js"), wasm: own("litert_wasm_compat_internal.js") },
+  { module: `${PUBLIC_LITERT}/+esm`, wasm: `${PUBLIC_LITERT}/wasm/` },
+];
 const MODEL_URL = "./emotion_model_quantized.tflite";
 
 export const EMOTION_LABELS = ["angry", "disgust", "fear", "happy", "sad", "surprise", "neutral"];
@@ -124,10 +128,24 @@ export class EmotionDetector {
     return this.loading;
   }
 
+  async _loadRuntime() {
+    let lastErr = null;
+    for (const source of LITERT_SOURCES) {
+      try {
+        const lib = await import(source.module);
+        await lib.loadLiteRt(source.wasm);
+        return lib;
+      } catch (err) {
+        lastErr = err;
+        console.warn("emotion runtime did not load, trying the next copy:", err && err.message ? err.message : err);
+      }
+    }
+    throw lastErr;
+  }
+
   async _load() {
     try {
-      const lib = await import(LITERT_MODULE);
-      await lib.loadLiteRt(LITERT_WASM);
+      const lib = await this._loadRuntime();
       this.model = await lib.loadAndCompile(MODEL_URL, { accelerator: "wasm" });
       this.Tensor = lib.Tensor;
 

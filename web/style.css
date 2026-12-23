@@ -78,7 +78,8 @@ button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-
 .reaction.visible { opacity: 1; }
 .placeholder { color: var(--muted); padding: 0 24px; text-align: center; }
 .placeholder.hidden { display: none; }
-.stage:not(.live) .placeholder { visibility: hidden; }
+/* with the camera off, the last reaction must not show behind Start */
+.stage:not(.live) .them { visibility: hidden; }
 
 .caption {
   position: absolute; inset: 0; z-index: 1; display: flex; flex-direction: column;
@@ -159,7 +160,7 @@ body.loading .loader { display: block; }
 #teach:disabled { visibility: hidden; }
 #recalibrate:disabled { visibility: hidden; }
 .bar button, .bar select { white-space: nowrap; }
-.bar:has(#skip:not(.hidden)) #recalibrate { display: none; }
+.bar:has(#skip:not(.hidden)) :is(#recalibrate, #teach) { display: none; }
 
 /* the big round button, as on a camera */
 .shutter {
@@ -177,7 +178,11 @@ body.loading .loader { display: block; }
   align-items: center; justify-content: center; gap: 8px; padding: 16px; text-align: center;
   pointer-events: none;
 }
-.ch-overlay[data-phase="result"] { justify-content: flex-start; padding-top: 58px; }
+/* the result sits above the caption, in place of the mood */
+.ch-overlay[data-phase="result"] { justify-content: flex-start; gap: 4px; padding-top: 12px; }
+.ch-overlay[data-phase="result"] .ch-big { font-size: 1.8rem; }
+.stage:has(.ch-overlay:not(.hidden)) .mood { display: none; }
+.stage.live:has(.ch-overlay[data-phase="result"]) .caption { padding-top: 124px; }
 .ch-round { font-size: 0.85rem; background: rgba(0, 0, 0, 0.65); padding: 3px 12px; border-radius: 999px; }
 .ch-round:empty, .ch-hint:empty { display: none; }
 .ch-big {
@@ -226,6 +231,7 @@ body.loading .loader { display: block; }
   .you { aspect-ratio: 3 / 4; }
   /* upright phones are narrow: captions go above the camera window instead */
   .stage.live .caption { padding: 56px 14px calc(var(--pip) * 1.34 + 22px); }
+  .stage.live:has(.ch-overlay[data-phase="result"]) .caption { padding-top: 124px; }
   h1 { font-size: 1.15rem; }
   .wide-only { display: none; }
   .bar button, .bar select { font-size: 0.82rem; padding: 8px 12px; }

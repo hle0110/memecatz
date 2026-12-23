@@ -1,7 +1,7 @@
-// MemeCatz for the browser. The camera stream never leaves the page. Network
-// calls are for the reaction media (this site's own-pet library, Giphy, or
-// The Cat API / Dog CEO) and for
-// the MediaPipe and LiteRT runtimes from a CDN.
+// MemeCatz for the browser. The camera stream never leaves the page. Outside
+// calls are for the reaction media only (Giphy, or The Cat API / Dog CEO). The
+// face, hand and emotion runtimes come from this site (web/vendor/), with the
+// public copies used only if those fail.
 
 import { combine, topTags } from "./mood.js";
 import {
@@ -40,12 +40,24 @@ const DEFAULT_SENSITIVITY = 1.3;
 
 // Exact versions, so a new release can never change the site without a deploy.
 const MEDIAPIPE_VERSION = "1.0.1";
-const MEDIAPIPE_MODULE = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MEDIAPIPE_VERSION}/vision_bundle.mjs`;
-const WASM_ROOT = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MEDIAPIPE_VERSION}/wasm`;
-const FACE_MODEL =
-  "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task";
-const HAND_MODEL =
-  "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task";
+const own = (path) => new URL(`./vendor/${path}`, import.meta.url).href;
+const PUBLIC_RUNTIME = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MEDIAPIPE_VERSION}`;
+const PUBLIC_MODELS = "https://storage.googleapis.com/mediapipe-models";
+// Tried in order; either one alone is enough. Kept up to date by dev/vendor.sh.
+const MODEL_SOURCES = [
+  {
+    module: own(`mediapipe-${MEDIAPIPE_VERSION}/vision_bundle.js`),
+    wasm: own(`mediapipe-${MEDIAPIPE_VERSION}/wasm`),
+    face: own("models-1/face_landmarker.task"),
+    hand: own("models-1/hand_landmarker.task"),
+  },
+  {
+    module: `${PUBLIC_RUNTIME}/vision_bundle.mjs`,
+    wasm: `${PUBLIC_RUNTIME}/wasm`,
+    face: `${PUBLIC_MODELS}/face_landmarker/face_landmarker/float16/1/face_landmarker.task`,
+    hand: `${PUBLIC_MODELS}/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task`,
+  },
+];
 
 const params = new URLSearchParams(location.search);
 const FORCE_CPU = params.has("cpu");
@@ -57,6 +69,7 @@ const STORE_KEY = "memecatz.daily";
 const COUNTDOWN_MS = 3000;
 const RESULT_MS = 3500;
 const RETRY_PICK_MS = 300;
+const RETRY_IMAGE_MS = 1500;
 
 const el = (id) => document.getElementById(id);
 const video = el("webcam");
@@ -89,7 +102,6 @@ fetch(PET_LIBRARY_URL)
   .catch((err) => console.warn("pet library not loaded:", err && err.message ? err.message : err));
 const emotion = new EmotionDetector();
 
-let vision = null;
 let faceLandmarker = null;
 let handLandmarker = null;
 let delegateUsed = null;
@@ -197,7 +209,7 @@ function setMoodText(text) {
 }
 
 // GPU first, CPU if the GPU path is unavailable on this device or browser.
-async function createWithFallback(Task, options) {
+async function createWithFallback(Task, vision, options) {
   const delegates = FORCE_CPU ? ["CPU"] : ["GPU", "CPU"];
   let lastErr = null;
   for (const delegate of delegates) {
@@ -236,18 +248,32 @@ function preload() {
 }
 
 async function fetchModels() {
-  const { FilesetResolver, FaceLandmarker, HandLandmarker } = await import(MEDIAPIPE_MODULE);
-  vision = await FilesetResolver.forVisionTasks(WASM_ROOT);
+  let lastErr = null;
+  for (const source of MODEL_SOURCES) {
+    try {
+      await fetchModelsFrom(source);
+      return;
+    } catch (err) {
+      lastErr = err;
+      console.warn("face tools did not load, trying the next copy:", err && err.message ? err.message : err);
+    }
+  }
+  throw lastErr;
+}
+
+async function fetchModelsFrom(source) {
+  const { FilesetResolver, FaceLandmarker, HandLandmarker } = await import(source.module);
+  const vision = await FilesetResolver.forVisionTasks(source.wasm);
 
   const [face, hand] = await Promise.all([
-    faceLandmarker ? null : createWithFallback(FaceLandmarker, {
-      baseOptions: { modelAssetPath: FACE_MODEL },
+    faceLandmarker ? null : createWithFallback(FaceLandmarker, vision, {
+      baseOptions: { modelAssetPath: source.face },
       runningMode: "VIDEO",
       numFaces: 1,
       outputFaceBlendshapes: true,
     }),
-    handLandmarker ? null : createWithFallback(HandLandmarker, {
-      baseOptions: { modelAssetPath: HAND_MODEL },
+    handLandmarker ? null : createWithFallback(HandLandmarker, vision, {
+      baseOptions: { modelAssetPath: source.hand },
       runningMode: "VIDEO",
       numHands: 2,
       minHandDetectionConfidence: 0.6,
@@ -324,7 +350,7 @@ function hideClip() {
 }
 
 // Own-pet mp4 clips play muted and looping in their own video element.
-function showClip(entry, caption, seq) {
+function showClip(entry, caption, seq, onFail) {
   reactionClip.onloadeddata = () => {
     if (seq !== swapSeq) return;
     loadingSince = 0;
@@ -335,18 +361,21 @@ function showClip(entry, caption, seq) {
     reactionClip.play().catch(() => {});
   };
   reactionClip.onerror = () => {
-    if (seq === swapSeq) loadingSince = 0;
-    console.warn("pet clip failed to load, keeping the current one");
+    if (seq !== swapSeq) return;
+    loadingSince = 0;
+    console.warn("pet clip failed to load, trying another");
+    onFail();
   };
   reactionClip.setAttribute("aria-label", entry.name || "a real cat or dog reacting");
   reactionClip.src = entry.url;
 }
 
-function swapReaction(entry, caption) {
+// onFail: what to do when the picture cannot be loaded at all.
+function swapReaction(entry, caption, onFail) {
   const seq = ++swapSeq;
   loadingSince = Date.now();
   if (entry.type === "mp4") {
-    showClip(entry, caption, seq);
+    showClip(entry, caption, seq, onFail);
     return;
   }
   // Crossfade by fading the incoming image in over the outgoing one.
@@ -365,7 +394,7 @@ function swapReaction(entry, caption) {
     if (seq !== swapSeq) return;
     // A CORS-mode load can fail if the image host skips its CORS header on a
     // cached copy. Try once more as a normal image: it still shows, it just
-    // cannot go into a snapshot.
+    // cannot go into the share image.
     if (entry.cors) {
       entry.cors = false;
       incoming.removeAttribute("crossorigin");
@@ -373,10 +402,11 @@ function swapReaction(entry, caption) {
       return;
     }
     loadingSince = 0;
-    console.warn("reaction image failed to load, keeping the current one");
+    console.warn("reaction image failed to load, trying another");
+    onFail();
   };
-  // Sources that send CORS headers are loaded in CORS mode so a snapshot can
-  // include them. This has to be set before src.
+  // Sources that send CORS headers are loaded in CORS mode so the share image
+  // can include them. This has to be set before src.
   if (entry.cors) incoming.crossOrigin = "anonymous";
   else incoming.removeAttribute("crossorigin");
   incoming.alt = entry.name || "a real cat or dog reacting";
@@ -403,7 +433,8 @@ function updateReaction(moodTags, now) {
   }
 
   currentCaption = captionFor(moodKey, currentCaption);
-  swapReaction(pick, currentCaption);
+  // A dead link is replaced after a short pause, not at the next rotation.
+  swapReaction(pick, currentCaption, () => { lastRotate = Date.now() - SAME_MOOD_ROTATE_MS + RETRY_IMAGE_MS; });
 
   currentEntry = pick;
   lastSwitch = now;
@@ -411,8 +442,8 @@ function updateReaction(moodTags, now) {
   lastMoodKey = moodKey;
 }
 
-// Live readout of what the face is producing. Open with ?debug=1 or the Show
-// detail button. This is the thing to read when moods feel wrong.
+// Live readout of what the face is producing. Open with ?debug=1. This is the
+// thing to read when moods feel wrong.
 function renderDebug(info) {
   if (!debugOn || !debugPanel) return;
 
@@ -487,7 +518,9 @@ function processFrame(nowMs) {
   // run on the same frame; whichever has waited longer goes first.
   const handWaiting = now - lastHandDetect;
   const emotionWaiting = now - lastEmotionDetect;
-  const emotionCanRun = emotion.ready && !emotionBusy && emotionWaiting >= EMOTION_INTERVAL_MS;
+  // Without a face the emotion model has nothing to read, so it must not hold
+  // up the hands.
+  const emotionCanRun = emotion.ready && !emotionBusy && missedFaceFrames === 0 && emotionWaiting >= EMOTION_INTERVAL_MS;
   const handTurn = handWaiting >= HAND_INTERVAL_MS && (!emotionCanRun || handWaiting >= emotionWaiting);
 
   try {
@@ -584,7 +617,7 @@ function updateMood(dt, auTags, neutral, deltas) {
 
   setMoodText(friendlyMood(ranked));
   const emotionNote = emotion.ready ? "  |  emotion model on" : emotion.failed ? "" : "  |  emotion model loading";
-  setStatus(reactions.describeSource() + emotionNote);
+  setStatus(debugOn ? reactions.describeSource() + emotionNote : "");
   return { vector, ranked, faceRanked: topTags(smoothedFace, MOOD_TOP_LIMIT, MOOD_FLOOR) };
 }
 
@@ -972,11 +1005,16 @@ function showRoundReaction(round, now) {
   round.caption = captionFor(round.mood, currentCaption);
   currentEntry = pick;
   currentCaption = round.caption;
-  swapReaction(pick, round.caption);
+  swapReaction(pick, round.caption, () => {
+    // Pick again while this round's result is still on screen.
+    round.entry = null;
+    if (challenge) challenge.lastPickTry = performance.now();
+  });
 }
 
-// faceRanked: smoothed face-only moods; gestures: the latest hand shapes.
-// (challengeTick is below the lesson.)
+// ---------------------------------------------------------------------------
+// Teach my face. The model lives in personal.js; this part runs the lesson.
+// ---------------------------------------------------------------------------
 
 function loadFaceModel() {
   try {
@@ -1172,8 +1210,19 @@ function renderResults(run, store) {
   resultsPanel.classList.remove("hidden");
 }
 
+// Phones get their own share menu; computers copy the text.
+const CAN_SHARE = typeof navigator.share === "function" && matchMedia("(pointer: coarse)").matches;
+
 async function copyShare() {
   const text = shareTextBox.value;
+  if (CAN_SHARE) {
+    try {
+      await navigator.share({ text });
+      return;
+    } catch (err) {
+      if (err && err.name === "AbortError") return;   // closed without sharing
+    }
+  }
   try {
     await navigator.clipboard.writeText(text);
     setText(shareStatus, "copied!");
@@ -1279,6 +1328,7 @@ modeDailyBtn.addEventListener("click", () => setMode("daily"));
 dailyStartBtn.addEventListener("click", startDaily);
 skipBtn.addEventListener("click", skipRound);
 el("copy-share").addEventListener("click", copyShare);
+if (CAN_SHARE) el("copy-share").textContent = "Share result";
 el("save-share").addEventListener("click", saveShareImage);
 
 // ---------------------------------------------------------------------------

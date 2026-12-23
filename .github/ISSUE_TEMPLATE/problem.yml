@@ -1,0 +1,25 @@
+name: Something is not working
+description: Report a problem with the website or the desktop app
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where?
+      options: [Website, Desktop app]
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device and browser
+      placeholder: iPhone 15, Safari
+  - type: markdown
+    attributes:
+      value: Please do not add pictures of your face; reports are public.

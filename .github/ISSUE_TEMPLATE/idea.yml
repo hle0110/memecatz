@@ -1,0 +1,11 @@
+name: Idea or pet clip
+description: Suggest a feature, or offer a clip of your own cat or dog
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What is your idea?
+      description: For a clip, say which mood it shows. Only real pets, filmed by you or with permission (see docs/PET_LIBRARY.md).
+    validations:
+      required: true

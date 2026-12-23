@@ -5,7 +5,7 @@ import { combine, topTags, AU_TAG_TO_MOOD } from "../web/mood.js";
 import { STATIC_CAPTIONS } from "../web/captions.js";
 import {
   MOOD_QUERIES, DOG_BREEDS, queriesForMood, PET_LIBRARY_URL, PET_LIBRARY_DIR, PET_TYPES, PET_PERMISSIONS,
-  libraryEntries, nextLibraryItem, petCreditLine,
+  libraryEntries, anyLibraryEntries, nextLibraryItem, petCreditLine,
 } from "../web/reactions.js";
 import { classifyGesturePoints, GESTURE_TO_TAGS, FEATURE_KEYS, rateAdjustedAlpha } from "../web/face.js";
 import { toSquare, cropRect, grayOf } from "../web/emotion.js";
@@ -49,6 +49,7 @@ const out = {
   petCredit: petCreditLine("Mochi, filmed by the owner"),
   petLibraryFile: JSON.parse(readFileSync(new URL(`../web${PET_LIBRARY_URL}`, import.meta.url), "utf8")),
   petWalks: req.libraryCases.map(libraryWalk),
+  petAny: req.libraryCases.map((c) => anyLibraryEntries(c.library, c.animal)),
   petFileWalks: req.fileWalkCases.map((c) => libraryWalk({ ...c, library: JSON.parse(readFileSync(new URL(`../web${PET_LIBRARY_URL}`, import.meta.url), "utf8")) })),
   alphaSame: rateAdjustedAlpha(0.35, 0.15, 0.15),
   alphaTwoHalves: 1 - (1 - rateAdjustedAlpha(0.35, 0.075, 0.15)) ** 2,

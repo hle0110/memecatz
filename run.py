@@ -101,6 +101,38 @@ def ensure_dependencies(python_path):
     print("All set.")
 
 
+def _git(*args, timeout=10):
+    """One git command in this folder. None if it failed or took too long."""
+    env = dict(os.environ, GIT_TERMINAL_PROMPT="0")
+    try:
+        result = subprocess.run(["git", "-C", BASE_DIR, *args], capture_output=True, text=True,
+                                timeout=timeout, env=env)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return result.stdout.strip() if result.returncode == 0 else None
+
+
+def update_from_git():
+    """Brings a git copy up to date before launch. True if it changed.
+
+    Only on an untouched main branch, and only forward, so your own edits and
+    branches are never changed. Offline, or in a downloaded ZIP, it does nothing.
+    """
+    if not os.path.exists(os.path.join(BASE_DIR, ".git")):
+        return False
+    if _git("rev-parse", "--abbrev-ref", "HEAD") != "main":
+        return False
+    if _git("status", "--porcelain", "--untracked-files=no") != "":
+        return False
+    before = _git("rev-parse", "HEAD")
+    if before is None or _git("pull", "--ff-only", "--quiet", timeout=30) is None:
+        return False
+    if _git("rev-parse", "HEAD") == before:
+        return False
+    print("Updated to the latest version.")
+    return True
+
+
 def check_python_version():
     """Stops early, with a clear message, on a Python this app can't run on."""
     if sys.version_info < (3, 9):
@@ -118,12 +150,16 @@ def main():
         print(f"app entry point not found at {MAIN_PATH}")
         sys.exit(1)
 
+    app_args = [arg for arg in sys.argv[1:] if arg != "--no-update"]
+    if len(app_args) == len(sys.argv) - 1:
+        update_from_git()
+
     python_path = ensure_python()
     if python_path == sys.executable:
         check_python_version()
     ensure_dependencies(python_path)
     print("Starting up, camera window will open in a moment...")
-    result = subprocess.run([python_path, MAIN_PATH] + sys.argv[1:])
+    result = subprocess.run([python_path, MAIN_PATH] + app_args)
     sys.exit(result.returncode)
 
 
