@@ -45,6 +45,20 @@ Measured with `dev/emotion_accuracy.py` on 3,589 labelled photos (the FER2013 pr
 
 "Before" is the website's old way of cutting out the face. Same model and no new download; a reading takes about 3 ms in headless Chromium, where the site's own code gave the same score as the desktop code on 225 photos. These are small gray photos with the tilt and dimness added by a script, so a real webcam may differ. HSEmotion B0 (8 MB) was also tried: 55.5% alone, 67.7% combined with the current model in good light, not worth its size and time here. The desktop app also no longer crashes when it quits during a detection.
 
+## December 24: a new emotion model
+
+Trained for this project and used by both apps (`dev/emotion_training/`). On the same held-out photos as above, which training never saw; 794 training photos that looked like test photos were removed first.
+
+| Condition | Old model | New model |
+|---|---|---|
+| Good light, level head | 66.5% | 69.5% |
+| Head tilted 15 degrees | 66.0% | 69.3% |
+| Head tilted 30 degrees | 65.9% | 69.2% |
+| Dim light | 63.6% | 69.5% |
+| Dim light, tilted 20 degrees | 63.1% | 69.5% |
+
+In good light, disgust went from 43% to 58%, neutral from 65% to 73%, fear from 40% to 46%, surprise from 74% to 77% and happy from 90% to 92%; angry (63% to 62%) and sad (55% to 54%) stayed about the same. The file grew from 93 KB to 761 KB, and a reading in headless Chromium from about 2.5 ms to 3.6 ms. A version twice as large was no better and is not used.
+
 ## Open
 
 1. Five starter moods have no clips yet: cat stop, cat approval, dog approval, dog sad, dog suspicious.
@@ -93,7 +107,7 @@ MediaPipe tries to reach a Google logging host; the security policy blocks it, w
 
 ### Emotion model license
 
-The 7-class model (mini_XCEPTION from the MIT `fer` package) was trained on FER2013. Check that dataset's terms before any commercial use.
+The 7-class model was trained for this project on FER2013 (`dev/emotion_training/`), as was the one it replaced. Check that dataset's terms before any commercial use.
 
 ## History (what was fixed and why)
 
