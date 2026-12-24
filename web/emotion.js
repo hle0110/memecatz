@@ -1,11 +1,8 @@
 // The 7-class emotion model from the desktop app, running in the browser
-// through LiteRT.js. Same .tflite file, same crop rules, same 7 outputs.
-//
-// The face box comes from MediaPipe's landmarks instead of the desktop app's
-// Haar cascade. The square, offset, and padding rules below are applied to it
-// exactly as vision.py applies them to the cascade box. The final resize is
-// done by the browser rather than cv2.resize, so individual pixels can differ
-// slightly from the desktop app.
+// through LiteRT.js. Same .tflite file, same 7 outputs, and the same way of
+// preparing the face as vision.py: turned level, cut out around the face
+// points, brightened when dim, and read twice, once mirrored. The browser and
+// cv2 resize slightly differently, so single pixels can differ.
 
 const LITERT_VERSION = "2.5.3";
 // This site's own copy first (dev/vendor.sh), the public one if that fails.
@@ -21,40 +18,69 @@ const MODEL_URL = "./emotion_model_quantized.tflite";
 
 export const EMOTION_LABELS = ["angry", "disgust", "fear", "happy", "sad", "surprise", "neutral"];
 
-// Mirrors vision.py.
-export const EMOTION_PADDING = 40;
-export const EMOTION_OFFSET = 10;
 export const TARGET = 64;
+// Below this spread between a face's dark and bright parts, contrast is
+// restored. Ordinary light is left alone, where stretching it only hurts.
+export const DIM_SPREAD = 120;
+const RIGHT_EYE = 33;      // outer corners, in MediaPipe's face points
+const LEFT_EYE = 263;
 
 // Pure helpers, kept separate so they can be checked in Node without a browser.
 
-export function toSquare(box) {
-  let [x, y, w, h] = box;
-  if (h > w) {
-    const diff = h - w;
-    x -= Math.floor(diff / 2);
-    w += diff;
-  } else if (w > h) {
-    const diff = w - h;
-    y -= Math.floor(diff / 2);
-    h += diff;
+// points: [[x, y], ...] in pixels. The square around the face once the head is
+// turned level: its middle, half its side, and the head's tilt in radians.
+export function facePose(points) {
+  const angle = Math.atan2(points[LEFT_EYE][1] - points[RIGHT_EYE][1], points[LEFT_EYE][0] - points[RIGHT_EYE][0]);
+  const c = Math.cos(angle), s = Math.sin(angle);
+  let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
+  for (const [x, y] of points) {
+    const u = c * x + s * y, v = -s * x + c * y;
+    u0 = Math.min(u0, u); u1 = Math.max(u1, u);
+    v0 = Math.min(v0, v); v1 = Math.max(v1, v);
   }
-  return [Math.trunc(x), Math.trunc(y), Math.trunc(w), Math.trunc(h)];
+  const u = (u0 + u1) / 2, v = (v0 + v1) / 2;
+  return { x: c * u - s * v, y: s * u + c * v, half: Math.max(u1 - u0, v1 - v0) / 2, angle };
 }
 
-// The crop rectangle in padded-frame coordinates, as vision.py computes it.
-// numpy slicing silently stops at the edge of the padded frame, so the far
-// edges are clipped to it here too. That can make the crop non-square, which
-// cv2.resize then stretches, and the browser does the same.
-export function cropRect(squareBox, frameWidth, frameHeight) {
-  const [x, y, w, h] = squareBox;
-  const paddedW = frameWidth + 2 * EMOTION_PADDING;
-  const paddedH = frameHeight + 2 * EMOTION_PADDING;
-  const x1 = Math.max(0, x - EMOTION_OFFSET + EMOTION_PADDING);
-  const y1 = Math.max(0, y - EMOTION_OFFSET + EMOTION_PADDING);
-  const x2 = Math.min(paddedW, x + w + EMOTION_OFFSET + EMOTION_PADDING);
-  const y2 = Math.min(paddedH, y + h + EMOTION_OFFSET + EMOTION_PADDING);
-  return [x1, y1, x2, y2];
+// Frame pixels -> the model's TARGET x TARGET square, as canvas setTransform
+// arguments [a, b, c, d, e, f].
+export function poseTransform({ x, y, half, angle }) {
+  const k = TARGET / 2 / half;
+  const c = Math.cos(angle) * k, s = Math.sin(angle) * k;
+  return [c, -s, s, c, TARGET / 2 - c * x - s * y, TARGET / 2 + s * x - c * y];
+}
+
+// Dark and bright ends of the face, leaving out the outer 1% on each side.
+export function grayRange(gray) {
+  const counts = new Array(256).fill(0);
+  for (const g of gray) counts[g] += 1;
+  const at = (share) => {
+    let seen = 0;
+    for (let g = 0; g < 256; g++) {
+      seen += counts[g];
+      if (seen >= share * gray.length) return g;
+    }
+    return 255;
+  };
+  return [at(0.01), at(0.99)];
+}
+
+// Gray face -> model input in [-1, 1], with contrast restored if it is dim.
+export function toModelInput(gray) {
+  const [lo, hi] = grayRange(gray);
+  const dim = hi - lo < DIM_SPREAD;
+  const gain = 255 / Math.max(hi - lo, 20);
+  const out = new Float32Array(gray.length);
+  for (let i = 0; i < gray.length; i++) {
+    out[i] = normalize(dim ? Math.min(255, Math.max(0, (gray[i] - lo) * gain)) : gray[i]);
+  }
+  return out;
+}
+
+export function mirrored(input) {
+  const out = new Float32Array(input.length);
+  for (let i = 0; i < input.length; i++) out[i] = input[i - 2 * (i % TARGET) + TARGET - 1];
+  return out;
 }
 
 // cv2.COLOR_BGR2GRAY, reproduced exactly. OpenCV does this in fixed point
@@ -70,17 +96,6 @@ export function normalize(gray) {
   return (gray / 255.0 - 0.5) * 2.0;
 }
 
-// rgba pixel buffer of TARGET x TARGET -> Float32Array of TARGET*TARGET in [-1,1]
-export function rgbaToModelInput(rgba) {
-  const n = TARGET * TARGET;
-  const out = new Float32Array(n);
-  for (let i = 0; i < n; i++) {
-    const o = i * 4;
-    out[i] = normalize(grayOf(rgba[o], rgba[o + 1], rgba[o + 2]));
-  }
-  return out;
-}
-
 // Mean gray value of an rgba buffer, rounded the way cv2 stores a float
 // border value into an 8-bit image.
 export function meanGray(rgba) {
@@ -91,22 +106,6 @@ export function meanGray(rgba) {
     sum += grayOf(rgba[o], rgba[o + 1], rgba[o + 2]);
   }
   return n ? Math.round(sum / n) : 128;
-}
-
-// Landmark list (normalized x,y) -> pixel box [x, y, w, h].
-export function boxFromLandmarks(landmarks, width, height) {
-  let minX = 1, minY = 1, maxX = 0, maxY = 0;
-  for (const p of landmarks) {
-    if (p.x < minX) minX = p.x;
-    if (p.y < minY) minY = p.y;
-    if (p.x > maxX) maxX = p.x;
-    if (p.y > maxY) maxY = p.y;
-  }
-  const x = Math.floor(minX * width);
-  const y = Math.floor(minY * height);
-  const w = Math.ceil((maxX - minX) * width);
-  const h = Math.ceil((maxY - minY) * height);
-  return [x, y, w, h];
 }
 
 export class EmotionDetector {
@@ -183,47 +182,40 @@ export class EmotionDetector {
     const vh = video.videoHeight;
     if (!vw || !vh) return null;
 
-    const square = toSquare(boxFromLandmarks(landmarks, vw, vh));
-    const [px1, py1, px2, py2] = cropRect(square, vw, vh);
-    const sw = px2 - px1;
-    const sh = py2 - py1;
-    if (sw <= 0 || sh <= 0) return null;
+    const pose = facePose(landmarks.map((p) => [p.x * vw, p.y * vh]));
+    if (!(pose.half > 1)) return null;
 
-    // Crop origin in video coordinates (may be negative, inside the padding).
-    const sx = px1 - EMOTION_PADDING;
-    const sy = py1 - EMOTION_PADDING;
-
+    // The pixel data is never mirrored; only the on-screen video is, in CSS.
     const ctx = this.ctx;
     const pad = this._padValue(video, vw, vh);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = `rgb(${pad},${pad},${pad})`;
     ctx.fillRect(0, 0, TARGET, TARGET);
+    ctx.imageSmoothingQuality = "high";
+    ctx.setTransform(...poseTransform(pose));
+    ctx.drawImage(video, 0, 0, vw, vh);
 
-    // Draw the part of the crop that lies inside the real frame on top. The
-    // pixel data is never mirrored; only the on-screen video is, in CSS.
-    const vx1 = Math.max(0, sx), vy1 = Math.max(0, sy);
-    const vx2 = Math.min(vw, sx + sw), vy2 = Math.min(vh, sy + sh);
-    if (vx2 > vx1 && vy2 > vy1) {
-      const dx = ((vx1 - sx) / sw) * TARGET;
-      const dy = ((vy1 - sy) / sh) * TARGET;
-      const dw = ((vx2 - vx1) / sw) * TARGET;
-      const dh = ((vy2 - vy1) / sh) * TARGET;
-      ctx.drawImage(video, vx1, vy1, vx2 - vx1, vy2 - vy1, dx, dy, dw, dh);
+    const rgba = ctx.getImageData(0, 0, TARGET, TARGET).data;
+    const gray = new Uint8Array(TARGET * TARGET);
+    for (let i = 0; i < gray.length; i++) gray[i] = grayOf(rgba[i * 4], rgba[i * 4 + 1], rgba[i * 4 + 2]);
+    const input = toModelInput(gray);
+    try {
+      const straight = await this._run(input);
+      const flipped = await this._run(mirrored(input));
+      return Object.fromEntries(EMOTION_LABELS.map((label, i) => [label, (straight[i] + flipped[i]) / 2]));
+    } catch (err) {
+      console.warn("emotion inference skipped:", err && err.message ? err.message : err);
+      return null;
     }
+  }
 
-    const input = rgbaToModelInput(ctx.getImageData(0, 0, TARGET, TARGET).data);
-
+  async _run(input) {
     let tensor = null, outputs = null;
     try {
       tensor = new this.Tensor(input, [1, TARGET, TARGET, 1]);
       outputs = await this.model.run(tensor);
       const out = Array.isArray(outputs) ? outputs[0] : outputs;
-      const data = await out.data();
-      const scores = {};
-      for (let i = 0; i < EMOTION_LABELS.length; i++) scores[EMOTION_LABELS[i]] = data[i];
-      return scores;
-    } catch (err) {
-      console.warn("emotion inference skipped:", err && err.message ? err.message : err);
-      return null;
+      return Array.from(await out.data());
     } finally {
       try { tensor && tensor.delete && tensor.delete(); } catch (_) {}
       try {

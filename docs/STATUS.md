@@ -1,6 +1,6 @@
 # Status
 
-Snapshot as of December 22, 2026. Check `git log --oneline -5` first, since anything below about pushes may be out of date.
+Snapshot as of December 24, 2026. Check `git log --oneline -5` first, since anything below about pushes may be out of date.
 
 ## Where things stand
 
@@ -30,6 +30,20 @@ Web only: Teach my face (`web/personal.js`, see `docs/ARCHITECTURE.md`). Tested 
 ## December 22: built to be left alone
 
 See `docs/HANDOVER.md`. The face, hand and emotion tools are served by the site itself, with the public copies as backup; any pet clip shows when every reaction source is down; a Monday health check; the desktop launcher updates a clean git copy; the site can be added to a home screen; phones get their own share menu; issue forms. In headless Chromium with the site's security policy on, it ran with Google and jsDelivr blocked, with our own copies blocked, and with every outside service blocked. Bugs fixed: hands were not read while no face was in view, a dead image link left a gap of up to seven seconds, the last reaction showed behind the Start button, and the round result overlapped the caption.
+
+## December 24: the emotion model reads tilted and dim faces
+
+Measured with `dev/emotion_accuracy.py` on 3,589 labelled photos (the FER2013 private test set, kept out of the repository) that were not used for tuning. People agree with those labels only about 65% of the time.
+
+| Condition | Before | After |
+|---|---|---|
+| Good light, level head | 65.8% | 66.5% |
+| Head tilted 15 degrees | 63.9% | 66.0% |
+| Head tilted 30 degrees | 54.4% | 65.9% |
+| Dim light | 52.7% | 63.6% |
+| Dim light, tilted 20 degrees | 49.5% | 63.1% |
+
+"Before" is the website's old way of cutting out the face. Same model and no new download; a reading takes about 3 ms in headless Chromium, where the site's own code gave the same score as the desktop code on 225 photos. These are small gray photos with the tilt and dimness added by a script, so a real webcam may differ. HSEmotion B0 (8 MB) was also tried: 55.5% alone, 67.7% combined with the current model in good light, not worth its size and time here. The desktop app also no longer crashes when it quits during a detection.
 
 ## Open
 
