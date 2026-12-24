@@ -215,6 +215,10 @@ def main():
     dim = sum(1 for g in faces if gray_range(g)[1] - gray_range(g)[0] < DIM_SPREAD)
     check(f"contrast repair identical on {len(faces)} faces, {dim} of them dim", bad == 0 and 0 < dim < len(faces), f"{bad} differ")
 
+    with open(os.path.join(ROOT, "assets", "emotion_model_quantized.tflite"), "rb") as desktop, \
+            open(os.path.join(ROOT, "web", "emotion_model_quantized.tflite"), "rb") as website:
+        check("both apps ship the same emotion model", desktop.read() == website.read())
+
     arr = np.array([[p[::-1] for p in pixels]], dtype=np.uint8)  # RGB -> BGR for cv2
     cv_gray = cv2.cvtColor(arr, cv2.COLOR_BGR2GRAY)[0].tolist()
     check("gray conversion identical to cv2", cv_gray == js["grays"],

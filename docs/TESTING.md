@@ -17,6 +17,7 @@ Run the fast checks after every change, the smoke tests after anything that touc
 | `python dev/pet_clips.py --preview` | requirements | Checks every pet library clip, reports its loop seam, and redraws `docs/pet_library_preview.png` |
 | `python dev/health_check.py` | Python only, network | The live site, its files, Giphy, The Cat API and Dog CEO answer; exits 1 only for what no backup covers. Runs every Monday |
 | `python dev/emotion_accuracy.py photos.parquet` | requirements, pyarrow, labelled photos (not included) | How often the emotion model is right, in good light, tilted and dim |
+| `dev/emotion_training/` | see its `README.txt` | Retrains the emotion model from labelled photos |
 | `python check_setup.py --no-webcam` | requirements | Every desktop component loads and runs on a blank frame; exits 1 on any failure |
 | `for f in web/*.js worker.js tests/*.mjs; do node --check "$f"; done` | Node | Syntax |
 
