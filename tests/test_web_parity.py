@@ -1,7 +1,7 @@
 """
 Checks that the web app (web/*.js) and the desktop app agree: same captions,
 same Giphy search phrases, same mood math, same gesture rules, same emotion
-crop rules, and the same security policy in worker.js and web/_headers.
+face preparation, and the same security policy in worker.js and web/_headers.
 
 Needs Node 22 or newer, and the desktop requirements (it imports vision.py).
 Run with: python tests/test_web_parity.py
@@ -27,7 +27,8 @@ from reactions import (  # noqa: E402
     PET_LIBRARY_DIR, PET_LIBRARY_PATH, PET_TYPES, PET_PERMISSIONS,
     library_entries, any_library_entries, next_library_item, pet_credit_line, load_pet_library,
 )
-from vision import classify_gesture, GESTURE_TO_TAGS, BLENDSHAPE_NAMES, EmotionDetector, EMOTION_PADDING, EMOTION_OFFSET_X, EMOTION_OFFSET_Y  # noqa: E402
+from vision import classify_gesture, GESTURE_TO_TAGS, BLENDSHAPE_NAMES  # noqa: E402
+from vision import face_pose, pose_transform, gray_range, to_model_input, DIM_SPREAD  # noqa: E402
 
 FER = ["angry", "disgust", "fear", "happy", "sad", "surprise", "neutral"]
 GESTURE_TAGS = sorted({t for m in GESTURE_TO_TAGS.values() for t in m})
@@ -154,11 +155,13 @@ def main():
     rng = random.Random(1234)
     mood_cases = _random_mood_cases(rng)
     hands = _random_hands(rng)
-    boxes = [[rng.randint(-30, 600), rng.randint(-30, 440), rng.randint(20, 300), rng.randint(20, 300)] for _ in range(300)]
+    face_points = [[[rng.uniform(0, 640), rng.uniform(0, 480)] for _ in range(478)] for _ in range(60)]
+    gray_faces = [[min(255, max(0, int(rng.gauss(mid, spread)))) for _ in range(1024)]
+                  for mid, spread in ((rng.uniform(20, 200), rng.uniform(2, 70)) for _ in range(60))]
     pixels = [[rng.randint(0, 255) for _ in range(3)] for _ in range(2000)]
     library_cases = _random_library_cases(rng)
     file_walk_cases = [{"animal": a, "steps": PET_MOODS * 2} for a in ("cat", "dog")]
-    js = _run_node({"moodCases": mood_cases, "gestureCases": hands, "boxes": boxes, "pixels": pixels,
+    js = _run_node({"moodCases": mood_cases, "gestureCases": hands, "facePoints": face_points, "grayFaces": gray_faces, "pixels": pixels,
                     "libraryCases": library_cases, "fileWalkCases": file_walk_cases})
     failures = []
 
@@ -200,21 +203,17 @@ def main():
     kinds = sorted({g for g in py_gestures if g})
     check(f"gesture rules identical on {len(hands)} random hands ({', '.join(kinds)})", diff == 0, f"{diff} differ")
 
-    sq_bad = crop_bad = 0
-    for box, sq, crop in zip(boxes, js["squares"], js["crops"]):
-        x, y, w, h = EmotionDetector._to_square(tuple(box))
-        if [x, y, w, h] != sq:
-            sq_bad += 1
-        padded = np.zeros((480 + 2 * EMOTION_PADDING, 640 + 2 * EMOTION_PADDING), dtype=np.uint8)
-        x1 = max(0, x - EMOTION_OFFSET_X + EMOTION_PADDING)
-        y1 = max(0, y - EMOTION_OFFSET_Y + EMOTION_PADDING)
-        x2 = x + w + EMOTION_OFFSET_X + EMOTION_PADDING
-        y2 = y + h + EMOTION_OFFSET_Y + EMOTION_PADDING
-        region = padded[y1:y2, x1:x2]  # numpy clips the far edges
-        if [x1, y1, x1 + region.shape[1], y1 + region.shape[0]] != crop:
-            crop_bad += 1
-    check("emotion square box identical", sq_bad == 0, f"{sq_bad} differ")
-    check("emotion crop rectangle identical", crop_bad == 0, f"{crop_bad} differ")
+    poses = [(list(face_pose(p)), pose_transform(face_pose(p))) for p in face_points]
+    bad = sum(1 for (pose, matrix), (js_pose, js_matrix) in zip(poses, js["poses"])
+              if not np.allclose(pose, js_pose, atol=1e-9)
+              # canvas lists the matrix by columns, cv2 by rows
+              or not np.allclose(matrix.T.ravel(), js_matrix, atol=1e-9))
+    check(f"face levelling identical on {len(poses)} random faces", bad == 0, f"{bad} differ")
+    faces = [np.array(g, dtype=np.uint8) for g in gray_faces]
+    bad = sum(1 for g, r, v in zip(faces, js["ranges"], js["inputs"])
+              if list(gray_range(g)) != r or not np.allclose(to_model_input(g), v, atol=1e-5))
+    dim = sum(1 for g in faces if gray_range(g)[1] - gray_range(g)[0] < DIM_SPREAD)
+    check(f"contrast repair identical on {len(faces)} faces, {dim} of them dim", bad == 0 and 0 < dim < len(faces), f"{bad} differ")
 
     arr = np.array([[p[::-1] for p in pixels]], dtype=np.uint8)  # RGB -> BGR for cv2
     cv_gray = cv2.cvtColor(arr, cv2.COLOR_BGR2GRAY)[0].tolist()

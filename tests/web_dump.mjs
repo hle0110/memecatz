@@ -8,7 +8,7 @@ import {
   libraryEntries, anyLibraryEntries, nextLibraryItem, petCreditLine,
 } from "../web/reactions.js";
 import { classifyGesturePoints, GESTURE_TO_TAGS, FEATURE_KEYS, rateAdjustedAlpha } from "../web/face.js";
-import { toSquare, cropRect, grayOf } from "../web/emotion.js";
+import { facePose, poseTransform, grayRange, toModelInput, grayOf } from "../web/emotion.js";
 
 const req = JSON.parse(readFileSync(0, "utf8"));
 
@@ -39,8 +39,9 @@ const out = {
     return { vector: v, top: topTags(v, 3, 0.12) };
   }),
   gestures: req.gestureCases.map((pts) => classifyGesturePoints(pts)),
-  squares: req.boxes.map((b) => toSquare(b)),
-  crops: req.boxes.map((b) => cropRect(toSquare(b), 640, 480)),
+  poses: req.facePoints.map((p) => { const f = facePose(p); return [[f.x, f.y, f.half, f.angle], poseTransform(f)]; }),
+  ranges: req.grayFaces.map((g) => grayRange(g)),
+  inputs: req.grayFaces.map((g) => Array.from(toModelInput(g))),
   grays: req.pixels.map(([r, g, b]) => grayOf(r, g, b)),
   petLibraryUrl: PET_LIBRARY_URL,
   petLibraryDir: PET_LIBRARY_DIR,

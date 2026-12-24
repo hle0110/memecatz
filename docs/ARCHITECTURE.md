@@ -37,7 +37,7 @@ MediaPipe FaceLandmarker (`face_landmarker/float16/1`) gives 52 blendshapes. The
 
 ### Emotion model
 
-mini_XCEPTION, 64x64 grayscale, 7 classes (angry, disgust, fear, happy, sad, surprise, neutral). The desktop finds the face with a Haar cascade; the web uses the face landmark box. Both then make the box square, add a 10 px offset, pad the frame by 40 px with the mean gray of its bottom two rows, crop, resize, convert to gray, and scale to [-1, 1]. The web gray conversion reproduces OpenCV exactly: `(r*9798 + g*19235 + b*3735 + 16384) >> 15`, checked on all 16.7 million pixels. The resize itself differs slightly (browser vs cv2). On web it runs every 100 ms with a guard against overlapping runs, through LiteRT.js.
+mini_XCEPTION, 64x64 grayscale, 7 classes (angry, disgust, fear, happy, sad, surprise, neutral). Both apps cut the face out the same way, from the face points: the head is turned level (from the outer eye corners), the square around the points is shrunk to 64x64 gray, contrast is restored when the face is dim (less than 120 gray levels between its darkest and brightest 1%), and the model reads it twice, once mirrored, taking the average. If the desktop's face model is missing, it falls back to a Haar cascade with a 10 px margin. The web gray conversion reproduces OpenCV exactly: `(r*9798 + g*19235 + b*3735 + 16384) >> 15`, checked on all 16.7 million pixels. The resize itself differs slightly (browser vs cv2). On web it runs every 100 ms with a guard against overlapping runs, through LiteRT.js.
 
 ### Hands
 

@@ -75,7 +75,46 @@ EMOTION_LABELS = {
     6: "neutral",
 }
 
+# Preparing the face, the same as web/emotion.js (tests/test_web_parity.py).
+DIM_SPREAD = 120      # contrast is restored below this spread of grays
+RIGHT_EYE, LEFT_EYE = 33, 263      # outer corners, in MediaPipe's face points
+
 EMOTION_MODEL_PATH = os.path.join(ASSETS_DIR, "emotion_model_quantized.tflite")
+
+
+def face_pose(points):
+    """points: [(x, y), ...] in pixels. The square around the face once the
+    head is turned level: (middle x, middle y, half its side, tilt in radians)."""
+    angle = math.atan2(points[LEFT_EYE][1] - points[RIGHT_EYE][1], points[LEFT_EYE][0] - points[RIGHT_EYE][0])
+    c, s = math.cos(angle), math.sin(angle)
+    us = [c * x + s * y for x, y in points]
+    vs = [-s * x + c * y for x, y in points]
+    u, v = (min(us) + max(us)) / 2, (min(vs) + max(vs)) / 2
+    return c * u - s * v, s * u + c * v, max(max(us) - min(us), max(vs) - min(vs)) / 2, angle
+
+
+def pose_transform(pose):
+    """Frame pixels to the model's square, as a 2x3 matrix for cv2.warpAffine."""
+    x, y, half, angle = pose
+    target = EMOTION_TARGET_SIZE[0]
+    k = target / 2 / half
+    c, s = math.cos(angle) * k, math.sin(angle) * k
+    return np.array([[c, s, target / 2 - c * x - s * y], [-s, c, target / 2 + s * x - c * y]])
+
+
+def gray_range(gray):
+    """Dark and bright ends of the face, leaving out the outer 1% on each side."""
+    seen = np.cumsum(np.bincount(gray.ravel(), minlength=256))
+    return tuple(int(np.argmax(seen >= share * gray.size)) for share in (0.01, 0.99))
+
+
+def to_model_input(gray):
+    """Gray face to model input in [-1, 1], with contrast restored if it is dim."""
+    lo, hi = gray_range(gray)
+    values = gray.astype("float32")
+    if hi - lo < DIM_SPREAD:
+        values = np.clip((values - lo) * (255.0 / max(hi - lo, 20)), 0, 255)
+    return ((values / 255.0 - 0.5) * 2.0).astype("float32")
 
 
 class EmotionDetector:
@@ -123,7 +162,40 @@ class EmotionDetector:
         )
         return gray, faces
 
-    def detect(self, frame_bgr):
+    def _infer(self, face):
+        self.interpreter.set_tensor(self.input_details[0]["index"], face[None, :, :, None].astype("float32"))
+        self.interpreter.invoke()
+        return self.interpreter.get_tensor(self.output_details[0]["index"])[0].copy()
+
+    @staticmethod
+    def _result(output, box):
+        top_index = int(np.argmax(output))
+        return {
+            "emotion": EMOTION_LABELS[top_index],
+            "confidence": float(output[top_index]),
+            "box": tuple(int(v) for v in box),
+            "scores": {EMOTION_LABELS[i]: float(score) for i, score in enumerate(output)},
+        }
+
+    def detect_from_landmarks(self, frame_bgr, points, box):
+        """The face the analyzer found, turned level and read twice, once mirrored."""
+        pose = face_pose(points)
+        if not pose[2] > 1:
+            return None
+        gray = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2GRAY)
+        k = EMOTION_TARGET_SIZE[0] / 2 / pose[2]
+        if k < 0.5:   # soften first, or shrinking a large face leaves jagged edges
+            gray = cv2.GaussianBlur(gray, (0, 0), 0.5 / k - 0.5)
+        face = cv2.warpAffine(gray, pose_transform(pose), EMOTION_TARGET_SIZE, flags=cv2.INTER_LINEAR,
+                              borderValue=round(float(gray[-2:].mean())))
+        face = to_model_input(face)
+        return self._result((self._infer(face) + self._infer(face[:, ::-1])) / 2, box)
+
+    def detect(self, frame_bgr, landmarks=None, box=None):
+        """landmarks: the face points in pixels when the face model is running.
+        Without them, the older face finder is used."""
+        if landmarks:
+            return self.detect_from_landmarks(frame_bgr, landmarks, box)
         gray, faces = self.find_faces(frame_bgr)
         if len(faces) == 0:
             return None
@@ -145,22 +217,7 @@ class EmotionDetector:
 
         face_resized = cv2.resize(face_crop, EMOTION_TARGET_SIZE).astype("float32")
         face_norm = (face_resized / 255.0 - 0.5) * 2.0
-        face_input = np.expand_dims(np.expand_dims(face_norm, -1), 0).astype("float32")
-
-        self.interpreter.set_tensor(self.input_details[0]["index"], face_input)
-        self.interpreter.invoke()
-        output = self.interpreter.get_tensor(self.output_details[0]["index"])[0]
-
-        top_index = int(np.argmax(output))
-        emotion = EMOTION_LABELS[top_index]
-        confidence = float(output[top_index])
-
-        return {
-            "emotion": emotion,
-            "confidence": confidence,
-            "box": (int(face_box[0]), int(face_box[1]), int(face_box[2]), int(face_box[3])),
-            "scores": {EMOTION_LABELS[i]: float(score) for i, score in enumerate(output)},
-        }
+        return self._result(self._infer(face_norm), face_box)
 
 
 # ============================================================================
@@ -329,7 +386,7 @@ class _BlendshapeBackend:
             y2 = min(height, int(max(ys)) + 10)
             box = (x1, y1, x2 - x1, y2 - y1)
 
-            faces.append({"raw_features": raw_features, "box": box})
+            faces.append({"raw_features": raw_features, "box": box, "landmarks": list(zip(xs, ys))})
 
         return faces if faces else None
 
@@ -461,6 +518,7 @@ class FaceAnalyzer:
 
         return {
             "box": box,
+            "landmarks": primary["landmarks"],
             "raw_features": raw_features,
             "deltas": deltas,
             "engine": self.engine,

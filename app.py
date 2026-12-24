@@ -201,7 +201,11 @@ def detection_worker(state, emotion_detector, face_analyzer, hand_recognizer, re
             continue
 
         try:
-            emotion_result = emotion_detector.detect(frame)
+            # With the face model running, a frame without a face has no emotion.
+            if face_result:
+                emotion_result = emotion_detector.detect(frame, face_result["landmarks"], face_result["box"])
+            else:
+                emotion_result = None if face_analyzer.available else emotion_detector.detect(frame)
         except Exception:
             emotion_result = None
 
@@ -259,6 +263,18 @@ def detection_worker(state, emotion_detector, face_analyzer, hand_recognizer, re
             last_mood_key = mood_key
 
         time.sleep(DETECTION_INTERVAL_SECONDS)
+
+
+def stop_worker(worker, *models, timeout=5.0):
+    """Closes the models once the worker has stopped using them. Closing one in
+    the middle of a detection crashes Python, so a worker that does not stop in
+    time keeps its models; they go away with the program."""
+    worker.join(timeout)
+    if worker.is_alive():
+        return False
+    for model in models:
+        model.close()
+    return True
 
 
 def draw_face_box(panel, frame_shape, box):
@@ -554,8 +570,7 @@ def main():
         state.running = False
         cap.release()
         cv2.destroyAllWindows()
-        face_analyzer.close()
-        hand_recognizer.close()
+        stop_worker(worker, face_analyzer, hand_recognizer)
 
 
 if __name__ == "__main__":

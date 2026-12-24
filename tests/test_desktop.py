@@ -311,6 +311,59 @@ def test_snapshots_and_photos_work_in_non_english_folders():
         assert reactions.read_image(blocker) is None
 
 
+def test_dim_faces_get_their_contrast_back_and_others_are_untouched():
+    from vision import gray_range, to_model_input
+    ramp = np.tile(np.linspace(0, 255, 64), (64, 1))
+    bright, dim = ramp.astype(np.uint8), (ramp * 0.25 + 10).astype(np.uint8)
+    assert np.allclose(to_model_input(bright), (bright / 255.0 - 0.5) * 2, atol=1e-6)
+    assert gray_range(dim)[1] - gray_range(dim)[0] < 70
+    fixed = to_model_input(dim)
+    assert fixed.min() < -0.95 and fixed.max() > 0.95
+    assert np.abs(to_model_input(np.full((64, 64), 90, np.uint8))).max() <= 1, "a flat patch stays in range"
+
+
+def test_tilted_heads_are_turned_level():
+    import cv2
+    from vision import LEFT_EYE, RIGHT_EYE, face_pose, pose_transform
+    for degrees in (-40, 0, 25):
+        t = np.radians(degrees)
+        turn = np.array([[np.cos(t), -np.sin(t)], [np.sin(t), np.cos(t)]])
+        points = np.tile([[300.0, 200.0]], (478, 1))
+        level = {RIGHT_EYE: (-50, -20), LEFT_EYE: (50, -20), 0: (0, 80), 1: (0, -60)}
+        for index, offset in level.items():
+            points[index] = [300, 200] + turn @ np.array(offset, dtype=float)
+        used = [points[0], points[1]] + [points[RIGHT_EYE]] * 262 + [points[LEFT_EYE]] * 214
+        used[RIGHT_EYE], used[LEFT_EYE] = points[RIGHT_EYE], points[LEFT_EYE]
+        matrix = pose_transform(face_pose([tuple(p) for p in used]))
+        right, left = (matrix @ np.append(points[i], 1) for i in (RIGHT_EYE, LEFT_EYE))
+        assert abs(right[1] - left[1]) < 1e-6 and left[0] > right[0], f"eyes level at {degrees}"
+        assert cv2.warpAffine(np.zeros((480, 640), np.uint8), matrix, (64, 64)).shape == (64, 64)
+
+
+def test_quitting_waits_for_the_worker_before_closing_models():
+    import threading
+    import time
+    import app
+    events = []
+
+    class Model:
+        def close(self):
+            events.append("closed")
+
+    def work(seconds):
+        time.sleep(seconds)
+        events.append("done")
+
+    worker = threading.Thread(target=work, args=(0.2,), daemon=True)
+    worker.start()
+    assert app.stop_worker(worker, Model(), Model()) is True
+    assert events == ["done", "closed", "closed"]
+    stuck = threading.Thread(target=work, args=(1.0,), daemon=True)
+    stuck.start()
+    assert app.stop_worker(stuck, Model(), timeout=0.05) is False
+    assert events == ["done", "closed", "closed"], "a model in use is not closed"
+
+
 def test_last_resort_needs_a_clip():
     import tempfile
     import reactions
